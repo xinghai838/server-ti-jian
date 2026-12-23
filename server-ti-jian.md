@@ -367,7 +367,7 @@ Get-FileHash .\server-ti-jian.sh -Algorithm SHA256
   publish-stj.sh                 # 作者自己的发布脚本，站点上直接返回 404，不对外
 ```
 
-`SHA256SUMS` 里放的就是这些（2026-12-24 发 1.3.11 时的真实现状，按文件名排序；`server-ti-jian.sh` 永远和最新那个存档同哈希）：
+`SHA256SUMS` 里放的就是这些（2026-12-24 发 1.3.11 时的真实现状，按版本号自然序排列（1.3.9 在 1.3.10 之前，server-ti-jian.sh 固定排最后）；`server-ti-jian.sh` 永远和最新那个存档同哈希）：
 
 ```
 5c9f775dbb49f65678338e0f50d9676c01478e6551f703f259bc8e7a3c067116  server-ti-jian-1.2.0.sh
