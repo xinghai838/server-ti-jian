@@ -25,19 +25,64 @@ jobs:
           BASE="https://xinghai0.top/app"
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
-          # 先写 .tmp，成功才替换；失败不动仓库里已有的文件。
-          fetch() {
-            curl -fsSL --retry 3 --retry-delay 3 --max-time 90 -A "$UA" -H "Accept: */*" -o "$1.tmp" "$BASE/$1" && mv -f "$1.tmp" "$1"
+          # 第 1 道：绕缓存。每次请求都带唯一 ?v= 与禁缓存头，避开 CDN / 反代的缓存键。
+          # 第 2 道：双拉比 SHA。同一文件拉两次（?v= 不同）比哈希，不一致就等 5 秒重来，
+          #          最多 3 轮。这道只防抖动 / 半截 / 边缘节点不一致，不宣称能判「内容新旧」。
+          # 第 3 道：Last-Modified 只打印不阻断。时间头会骗人，只当可疑提示。
+          # 第 4 道：内部一致性。脚本、清单、文档三者对不上就判失败。
+          fetch() {  # $1=文件名  $2=输出路径（默认同名）
+            local f="$1"
+            local out="${2:-$1}"
+            local ok=1
+            if curl -fsSL --retry 2 --retry-delay 2 --max-time 90 \
+                 -A "$UA" -H "Accept: */*" \
+                 -H "Cache-Control: no-cache" -H "Pragma: no-cache" \
+                 -o "$out.tmp" "$BASE/$f?v=$(date +%s%N)${RANDOM}"; then
+              mv -f "$out.tmp" "$out"; ok=0
+            else
+              rm -f "$out.tmp"
+            fi
+            return $ok
+          }
+          hdrs() {  # 第 3 道：打印主站 Last-Modified，仅提示
+            local f="$1"
+            local lm
+            lm=$(curl -fsSI --max-time 30 -A "$UA" -H "Cache-Control: no-cache" \
+                   "$BASE/$f?v=$(date +%s%N)${RANDOM}" 2>/dev/null \
+                 | tr -d '\r' | sed -n 's/^[Ll]ast-[Mm]odified: //p' | tail -1)
+            printf '%s | last-modified: %s\n' "$f" "${lm:-未知}"
+          }
+          fetch_verified() {  # 第 2 道：双拉比 SHA，最多 3 轮
+            local f="$1"
+            local round a b
+            a=""; b=""
+            for round in 1 2 3; do
+              if ! fetch "$f"; then echo "FAIL $f (第 $round 轮下载失败)"; sleep 5; continue; fi
+              if fetch "$f" "/tmp/recheck_$f"; then
+                a=$(sha256sum "$f" | awk '{print $1}')
+                b=$(sha256sum "/tmp/recheck_$f" | awk '{print $1}')
+                if [ "$a" = "$b" ]; then
+                  echo "OK $f sha=$a 两次一致(第 $round 轮)"
+                  return 0
+                fi
+                echo "RETRY $f 两次不一致 $a vs $b (第 $round 轮)"
+              else
+                echo "RETRY $f 复核请求失败 (第 $round 轮)"
+              fi
+              sleep 5
+            done
+            echo "FAIL $f 两次拉取哈希始终不一致 ${a:-空} vs ${b:-空}"
+            return 1
           }
 
           mkdir -p .sync
           rc=0
           for f in SHA256SUMS LICENSE server-ti-jian.sh server-ti-jian.md; do
             echo "== fetching $f"
-            if fetch "$f"; then echo "OK $f"; else rm -f "$f.tmp"; echo "FAIL $f"; rc=1; fi
+            if fetch_verified "$f"; then hdrs "$f"; else echo "FAIL $f"; rc=1; fi
           done
 
-          # 版本存档文件名不写死；版本号取自脚本里的 SCRIPT_VERSION="x.y.z"。
+          # 版本存档文件名不写死；版本号取自脚本里的 SCRIPT_VERSION="x.y.z"
           VER=""
           if [ -f server-ti-jian.sh ]; then
             VER=$(sed -n 's/^[[:space:]]*SCRIPT_VERSION="\{0,1\}\([0-9][0-9.]*\)"\{0,1\}.*/\1/p' server-ti-jian.sh | head -1)
@@ -46,13 +91,51 @@ jobs:
           if [ -n "$VER" ]; then
             f="server-ti-jian-$VER.sh"
             echo "== fetching $f"
-            if fetch "$f"; then echo "OK $f"; else rm -f "$f.tmp"; echo "WARN $f not on primary (optional)"; fi
+            if fetch_verified "$f"; then hdrs "$f"; else echo "WARN $f not on primary (optional)"; fi
           fi
+
+          # 第 4 道：内部一致性，任意一条不自洽即判失败
+          inc_ok=1
+          if [ -n "$VER" ] && [ -f server-ti-jian.md ]; then
+            if grep -qE "^###[[:space:]]+$VER([^0-9.]|$)" server-ti-jian.md; then
+              echo "CONSIST md 含 ### $VER 小节: OK"
+            else
+              echo "CONSIST md 缺 ### $VER 小节: FAIL"
+              inc_ok=0
+            fi
+          else
+            echo "CONSIST md 小节检查: SKIP (版本号或文档缺失)"
+          fi
+          if [ -f SHA256SUMS ] && [ -f server-ti-jian.sh ]; then
+            want=$(grep '  server-ti-jian\.sh$' SHA256SUMS | awk '{print $1}' | head -1)
+            real=$(sha256sum server-ti-jian.sh | awk '{print $1}')
+            if [ -n "$want" ] && [ "$want" = "$real" ]; then
+              echo "CONSIST 清单与主脚本哈希: OK"
+            else
+              echo "CONSIST 清单与主脚本哈希: FAIL (清单 ${want:-空} 实际 $real)"
+              inc_ok=0
+            fi
+            if [ -n "$VER" ]; then
+              arch=$(grep "  server-ti-jian-$VER\.sh$" SHA256SUMS | awk '{print $1}' | head -1)
+              if [ -z "$arch" ]; then
+                echo "CONSIST 存档 $VER 不在清单: WARN"
+              elif [ "$arch" = "$real" ]; then
+                echo "CONSIST 存档 $VER 与主脚本同哈希: OK"
+              else
+                echo "CONSIST 存档 $VER 与主脚本同哈希: FAIL ($arch vs $real)"
+                inc_ok=0
+              fi
+            fi
+          else
+            echo "CONSIST 清单哈希检查: SKIP (清单或脚本缺失)"
+          fi
+          [ "$inc_ok" -eq 1 ] || rc=1
 
           {
             echo "# sync report"
             echo "time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "version: ${VER:-unknown}"
+            echo "consistency: $([ "$inc_ok" -eq 1 ] && echo pass || echo fail)"
             echo
             echo "## files"
             { echo SHA256SUMS; echo LICENSE; echo server-ti-jian.sh; echo server-ti-jian.md; ls server-ti-jian-*.sh 2>/dev/null || true; } \
@@ -161,7 +244,7 @@ jobs:
               "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
               "" \
               "**校验**" \
-              "sha256sum -c <(grep '  server-ti-jian\\.sh$' SHA256SUMS)" \
+              "sha256sum -c <(grep '  server-ti-jian\.sh$' SHA256SUMS)" \
               "" \
               "镜像是自动同步的，可能比主源晚一步；两边不一致以主源为准，并照文档第五节核对哈希。"
           } > /tmp/notes.md
