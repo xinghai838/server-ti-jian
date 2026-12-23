@@ -35,10 +35,10 @@ jobs:
             if fetch "$f"; then echo "OK $f"; else rm -f "$f.tmp"; echo "FAIL $f"; rc=1; fi
           done
 
-          # 版本存档文件名不写死，从脚本里的版本号推出来；拉不到只警告，不算失败。
+          # 版本存档文件名不写死；版本号取自脚本里的 SCRIPT_VERSION="x.y.z"。
           VER=""
           if [ -f server-ti-jian.sh ]; then
-            VER=$(sed -n 's/^[[:space:]]*VERSION=["'"'"']\{0,1\}\([0-9][0-9.]*\).*/\1/p' server-ti-jian.sh | head -1)
+            VER=$(sed -n 's/^[[:space:]]*SCRIPT_VERSION="\{0,1\}\([0-9][0-9.]*\)"\{0,1\}.*/\1/p' server-ti-jian.sh | head -1)
           fi
           echo "detected version: ${VER:-unknown}"
           if [ -n "$VER" ]; then
