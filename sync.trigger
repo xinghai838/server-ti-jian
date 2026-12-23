@@ -1,1 +1,1 @@
-trigger sync 2026-12-23T09:17Z (verify hardened workflow)
+trigger sync 2026-12-23T09:48Z (verify version detection)
