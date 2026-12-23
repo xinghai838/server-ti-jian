@@ -60,17 +60,27 @@
 
 ### 方式一：只读体检（省事，可以直接管道执行）
 
+本站能打开时，二选一：
+
 ```bash
 bash <(curl -sSL https://xinghai0.top/app/server-ti-jian.sh)
-# 本站打不开就换这行，后面参数照旧
-bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh)
 ```
 
 或者：
 
 ```bash
 curl -sSL https://xinghai0.top/app/server-ti-jian.sh | bash
-# 本站打不开就换这行
+```
+
+本站打不开，就换成对应的镜像版本，同样一次只跑一条：
+
+```bash
+bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh)
+```
+
+或者：
+
+```bash
 curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh | bash
 ```
 
@@ -81,9 +91,15 @@ curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/serve
 
 排查细节时用：
 
+本站能打开时：
+
 ```bash
 bash <(curl -sSL https://xinghai0.top/app/server-ti-jian.sh) --verbose
-# 本站打不开就换这行，--verbose 照旧
+```
+
+本站打不开时：
+
+```bash
 bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh) --verbose
 ```
 
@@ -91,9 +107,17 @@ bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/mai
 
 ### 方式三：修复模式（必须落盘，不能管道）
 
+本站能打开时：
+
 ```bash
 curl -sSL https://xinghai0.top/app/server-ti-jian.sh -o server-ti-jian.sh
-# 本站打不开就换这行，下完照旧比对哈希
+sha256sum server-ti-jian.sh          # 和第五节的哈希值对一遍
+bash server-ti-jian.sh --fix
+```
+
+本站打不开、下载这一步走不通时，整块换成下面这个（后两步一样，别两段都跑）：
+
+```bash
 curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh -o server-ti-jian.sh
 sha256sum server-ti-jian.sh          # 和第五节的哈希值对一遍
 bash server-ti-jian.sh --fix
