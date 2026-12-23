@@ -2,3 +2,5 @@
 # 同理，提交 notes.trigger 会跑一次 backfill-release-notes。
 
 trigger: 2026-12-24T02:50:00+08:00 (v1.3.11, md 说明去括号嵌套, 第三次)
+
+trigger: 2026-12-24T06:55:00+08:00 (v1.3.11, workflow 换四道校验后首次验证)
