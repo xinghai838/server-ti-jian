@@ -6,8 +6,8 @@
 
 给新手用的一键体检脚本。默认只读，不加 `--fix` 不会改动服务器任何东西。
 
-当前版本：**1.3.10（只读体检 + 可修复）**
-`--fix` 修复模式能动手做三件事：启用防火墙、装防爆破（fail2ban）、装补丁。1.3.10 修两处判定：防火墙名字改成按「实际在管的那套」显示、非北京时区不再报成「注意」；1.3.9 修三处：版本号三处一起补齐、取消修复时不再留下空备份目录、apt 撞锁的报错不再刷同一句；1.3.8 只改开源声明的措辞，代码逻辑一行没动；1.3.7 把 MIT 声明补进脚本和文档。逐版改动清单在第八节。
+当前版本：**1.3.11（只读体检 + 可修复）**
+`--fix` 修复模式能动手做三件事：启用防火墙、装防爆破（fail2ban）、装补丁。1.3.11 只改时区一段：取值顺序补上 `TZ` 环境变量并放在最前、取到的值先验形状（`:/etc/localtime`、`UTC+8` 之类判废跳过）、输出来源标注、`TZ` 只影响本进程这件事说明白；1.3.10 修两处判定：防火墙名字改成按「实际在管的那套」显示、非北京时区不再报成「注意」；1.3.9 修三处：版本号三处一起补齐、取消修复时不再留下空备份目录、apt 撞锁的报错不再刷同一句；1.3.8 只改开源声明的措辞，代码逻辑一行没动；1.3.7 把 MIT 声明补进脚本和文档。逐版改动清单在第八节。
 
 ### 官方地址
 
@@ -254,12 +254,12 @@ nft list ruleset | grep -i ip6  # 看 nft 里的 v6 表
 最重要的一步。脚本是要用 `bash` 跑的东西，下到被篡改的版本等于把服务器交出去。
 
 <!-- AUTO-VER:BEGIN  这一块由 publish-stj.sh 发布时自动回填，不要手改 -->
-**当前版本 1.3.10**
+**当前版本 1.3.11**
 
 ```
-SHA256: 39a2d61b68e97eca0f7da8f6955651d0d02ce1e825a44c0ca3a74a0bb615b52d
-大小:   96762 字节
-行数:   2136 行
+SHA256: 8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e
+大小:   100796 字节
+行数:   2214 行
 ```
 <!-- AUTO-VER:END -->
 
@@ -312,7 +312,7 @@ echo "校验一致，可以用 $TMP/server-ti-jian.sh 了"
 
 - **校验通过只代表「下到的文件和清单一致」**，不代表脚本没 bug，更不代表它在你机器上一定能跑通。
 - 最稳的一手是**拿 GitHub 那份清单去验本站下的脚本**：清单在 GitHub、脚本在本站，两边同时被换掉才会一起错，这就是上面把清单来源写死在 GitHub 的原因。
-- 清单里同时列着 `server-ti-jian.sh` 和历史存档（`server-ti-jian-1.3.9.sh` 等）多条，上面只比当前这一个文件，所以先用 `grep` 挑出那一行再 `sha256sum -c -`。
+- 清单里同时列着 `server-ti-jian.sh` 和历史存档（`server-ti-jian-1.3.11.sh` 等）多条，上面只比当前这一个文件，所以先用 `grep` 挑出那一行再 `sha256sum -c -`。
 - 3 次重试、2 秒间隔、8 秒超时这几个数是按国内网络拍的，目的只是别让一条命令干等；到 GitHub 的连通性本来就时好时坏，镜像只是兜底。
 
 Linux 上核对：
@@ -359,7 +359,7 @@ Get-FileHash .\server-ti-jian.sh -Algorithm SHA256
 ```
 /app/
   server-ti-jian.sh              # 永远是当前版本（下载地址不用变）
-  server-ti-jian-1.3.9.sh        # 带版本号的存档，方便回溯（1.3.8 到 1.2.0 也都在目录里）
+  server-ti-jian-1.3.11.sh       # 带版本号的存档，方便回溯（1.3.10 到 1.2.0 也都在目录里）
   server-ti-jian.md              # 本文档
   SHA256SUMS                     # 上面每一行的哈希清单
   LICENSE                        # MIT 原文
@@ -367,7 +367,7 @@ Get-FileHash .\server-ti-jian.sh -Algorithm SHA256
   publish-stj.sh                 # 作者自己的发布脚本，站点上直接返回 404，不对外
 ```
 
-`SHA256SUMS` 里放的就是这些（2026-12-23 发 1.3.9 时的真实现状，按文件名排序；`server-ti-jian.sh` 永远和最新那个存档同哈希）：
+`SHA256SUMS` 里放的就是这些（2026-12-24 发 1.3.11 时的真实现状，按文件名排序；`server-ti-jian.sh` 永远和最新那个存档同哈希）：
 
 ```
 5c9f775dbb49f65678338e0f50d9676c01478e6551f703f259bc8e7a3c067116  server-ti-jian-1.2.0.sh
@@ -382,7 +382,9 @@ ca4b1d0b4c547fb6a72459c989d4a118f1a677d5952b51cd9faa495607538d48  server-ti-jian
 252b8c199a05083039f3e1ae442aa3f24d571b84d863aa753bba11cbbf4ee573  server-ti-jian-1.3.7.sh
 17e37a4ff79197e7d268867257024093cc213f501f927997c9f2d62673d6f6f5  server-ti-jian-1.3.8.sh
 18093b4eac44c81315112a9bb7c9fa5d8002594c5ce8cceaafbe65aac0e954d4  server-ti-jian-1.3.9.sh
-18093b4eac44c81315112a9bb7c9fa5d8002594c5ce8cceaafbe65aac0e954d4  server-ti-jian.sh
+39a2d61b68e97eca0f7da8f6955651d0d02ce1e825a44c0ca3a74a0bb615b52d  server-ti-jian-1.3.10.sh
+8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e  server-ti-jian-1.3.11.sh
+8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e  server-ti-jian.sh
 ```
 
 **别照这份文档抄清单**：文档里的清单只是某一时刻的快照，改版就旧了。要拿清单，去 `https://xinghai0.top/app/SHA256SUMS` 取线上的那一份，或者照第五节那段脚本从 GitHub 取。
@@ -425,7 +427,31 @@ sha256sum -c SHA256SUMS
 
 1.2.0 之前的版本没记发布日期，这里只写能确认的。
 
-### 1.3.10（当前，2026-12-24）
+### 1.3.11（当前，2026-12-24）
+
+**只动时区这一段。体检范围和修复动作一行没动。** 起因是「脚本劝你设 `TZ`，你设了它不认」这个自相矛盾：容器里 `docker run -e TZ=Asia/Shanghai` 明明生效了，脚本仍读 `/etc/timezone` 报 `Etc/UTC`，然后接着劝你「给它加 TZ=Asia/Shanghai」——设了也白设，照着做的人只会更糊涂。
+
+1. **取值顺序补上 `TZ` 环境变量，排在最前。** 顺序改成 `TZ` 环境变量 → `timedatectl` 的 `Timezone` → `/etc/timezone` → `date +%Z`。前面能取到有效值就不再往下走。容器里那个「进程实际用的时区」本来就是 `TZ` 说了算，把它排第一才和真实行为一致。
+2. **取到的值先验形状，废值一律跳过。** 新增 `tz_looks_valid`：空值、`:/etc/localtime` 这种以冒号开头的文件写法（`TZ` 允许这么写，但那不是时区名）、带数字的 `UTC+8` / `GMT-5`、含空格或中文的，全部判废并继续往下取。不校验的话，`TZ=UTC+8` 会被原样当成结论打出来，比原来读不到还糟。
+3. **命中 `TZ` 时输出来源。** 现在写「时区：Asia/Shanghai（来自 TZ 环境变量）」，另外三种来源同样标注（来自 `timedatectl` / 来自 `/etc/timezone` / 来自 `date` 缩写）。为的是解决另一种困惑：用户敲 `timedatectl` 看到 `UTC`、脚本却说上海，没标来源就只能怀疑脚本算错了。
+4. **`TZ` 只影响本进程这件事说清楚。** 容器里 `TZ` 命中时，绿勾之外补一句「`TZ` 只影响这个容器里的进程，机器层面（宿主机）那边不受影响，还是原来的时区（多数是 UTC）；日志时间已经对齐，不用再改别处」。非容器的 `TZ` 命中同样补「只影响这个进程和它拉起的子进程，想让整机也改成北京时间再执行 `timedatectl set-timezone Asia/Shanghai`（不是必做）」。
+5. **`TZ` 命中但时区不对时不再误劝。** 判为 `UTC` 的仍说「日志上的时间比北京时间慢 8 小时」；`America/New_York` 这类只说「不是北京时区，海外机和自选时区的机器这样属正常」，不硬扣分。原来这条分支一旦命中 `TZ`，还会顺带劝容器「加 `TZ=Asia/Shanghai`」，现在改成「把 `TZ` 换成 `Asia/Shanghai` 再重启容器」。
+
+验证做到哪一步，说明白：
+
+- 已做：`bash -n` 语法检查通过（`SYNTAX_OK`）。七种场景真跑，逐个核对时区行与四色计数：
+  - 宿主机真实环境（Ubuntu 24.04，`timedatectl` 报上海）→ `✅ 时区：Asia/Shanghai（来自 timedatectl）`，通过 20 / 注意 0 / 有问题 1 / 查不到 0；
+  - 同一台机器 `TZ=:/etc/localtime`（冒号废值）→ 判废并回落，输出与上一条**逐行一致**，说明废值没被当成结论；
+  - 同一台机器 `TZ=UTC` → `· 时区：UTC（来自 TZ 环境变量）`，补「只影响这个进程」，不计入注意项，通过 19；
+  - 同一台机器 `TZ=America/New_York` → 只标「不是北京时区」并标来源，通过 19；
+  - 假 `timedatectl`（把它换成只报 `UTC` 的替身）→ `· 时区：UTC（来自 timedatectl）`，计数随「时间同步」一项变化，时区文案本身正确；
+  - `debian:12` 容器无 `TZ` → `· 时区：Etc/UTC（来自 /etc/timezone）`，仍给「启动时加 `-e TZ=Asia/Shanghai`」的建议，通过 14 / 注意 1 / 有问题 1 / 查不到 1；
+  - 同一容器 `-e TZ=Asia/Shanghai` → `✅ 时区：Asia/Shanghai（来自 TZ 环境变量）`，附「`TZ` 只影响这个容器里的进程」，**不再**劝加 `TZ`，通过 15。
+- **没做**：`--fix` 端到端重跑（这次没碰修复分支）；也没在 systemd 缺失、`/etc/timezone` 与 `timedatectl` 互相打架的机器上验过「两个来源不一致时以后者为准」的实际表现——那种机器上脚本会按顺序取到 `timedatectl` 的值并标出来源，逻辑上不会崩，但没有真机样本。
+
+- 脚本 `100796` 字节、`2214` 行，SHA256 `8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e`，带版本号存档为 `server-ti-jian-1.3.11.sh`。
+
+### 1.3.10（2026-12-24）
 
 **两个 bug 都出在「说的和实际做的不一样」：一个显示错，一个判断错。体检范围和修复动作一行没动。**
 
@@ -770,7 +796,7 @@ sha256sum -c SHA256SUMS
 
 - 已完成：脚本与本文档按 MIT 口径发布，脚本头部写明许可，无凭据、无私有地址；
 - 已完成：`LICENSE` 文件（MIT 原文）已放进下载目录，与脚本同级；
-- 已完成：仓库内容的同步。`https://github.com/xinghai838/server-ti-jian` 已建好并公开，`server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-1.3.9.sh`、`SHA256SUMS`、`LICENSE`、`README.md`、`RESTORE.md` 都已在 `main` 上，哈希与本站完全一致。同步由仓库内的 GitHub Actions 工作流完成（写权限没打通，所以不走 `git push`），本站更新后往 `sync.trigger` 提交一次即可对齐。但**唯一可信来源仍是 `https://xinghai0.top/app/server-ti-jian.sh`**，别处转发的文件请照样核对第五节哈希。
+- 已完成：仓库内容的同步。`https://github.com/xinghai838/server-ti-jian` 已建好并公开，`server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-1.3.11.sh`、`SHA256SUMS`、`LICENSE`、`README.md`、`RESTORE.md` 都已在 `main` 上，哈希与本站完全一致。同步由仓库内的 GitHub Actions 工作流完成（写权限没打通，所以不走 `git push`），本站更新后往 `sync.trigger` 提交一次即可对齐。但**唯一可信来源仍是 `https://xinghai0.top/app/server-ti-jian.sh`**，别处转发的文件请照样核对第五节哈希。
 
 用 MIT 而不是 GPL 的理由很简单：这脚本是给人拿去修自己机器的，不是要绑住谁。谁想改进后放进自己的运维工具链、甚至卖服务，都可以，只要别声称是自己原创、别删掉版权行。
 

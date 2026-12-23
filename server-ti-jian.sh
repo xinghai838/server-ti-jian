@@ -2,7 +2,7 @@
 # =============================================================================
 #  server-ti-jian · 服务器体检脚本
 #  作者：xinghai0 • 不止代码
-#  版本：1.3.10（只读体检 + 可修复）
+#  版本：1.3.11（只读体检 + 可修复）
 #
 #  【许可 · MIT 开源】
 #      这是个个人项目。最初只是自己修服务器时嫌一条条查太麻烦才写的，
@@ -74,7 +74,7 @@ fi
 
 set -uo pipefail
 
-SCRIPT_VERSION="1.3.10"
+SCRIPT_VERSION="1.3.11"
 FIX_MODE=0
 VERBOSE=0
 
@@ -87,7 +87,7 @@ for arg in "$@"; do
     --verbose) VERBOSE=1 ;;
     -h|--help)
       cat <<'HELP'
-服务器体检脚本 v1.3.10
+服务器体检脚本 v1.3.11
 
 用法：
   bash server-ti-jian.sh              只读体检（默认，安全）
@@ -420,23 +420,101 @@ fi
 
 # 时区只影响「日志时间跟你脑子里的时间对不对得上」，不影响机器好坏：
 # 海外机、默认 UTC 的机器本来就该是非北京时区，判成「注意」会让新手以为机器坏了。
-# 这里统一用 p_note：只打印一行提示，不进四色计数；只有真查到 Asia/Shanghai 才给绿勾。
+# 这里统一用 p_note：只打印提示，不进四色计数；只有真查到 Asia/Shanghai 才给绿勾。
 # 判据不认 CST：这个缩写本身有歧义（美国中部时间也叫 CST），只认 IANA 名。
-# 取值顺序：timedatectl 的 Timezone → /etc/timezone → date 的 %Z（最后一条只是兜底参考）。
+# 取值顺序：TZ 环境变量 → timedatectl 的 Timezone → /etc/timezone → date 的 %Z（最后一条只是兜底参考）。
+# TZ 环境变量排第一是必须的：容器里对齐北京时间靠的就是它，而 timedatectl 和 /etc/timezone 读到的
+# 还是镜像/宿主机的 UTC，按后两者判断就会出现「照脚本说的加了 TZ=Asia/Shanghai，重跑又被提示去加」的矛盾。
+# 不像时区名的值一律丢掉继续往下取值，不能拿到什么就用：
+#   空值；以 : 开头的（TZ=:/etc/localtime 这种文件写法）；UTC+8、GMT-5 这类带数字的偏移写法；
+#   带空格、带中文的废值。冒号不在允许字符里，所以 :/etc/localtime 会直接被判废。
+tz_looks_valid() {
+  case "$1" in
+    '') return 1 ;;
+    :*) return 1 ;;
+    *[!A-Za-z0-9_/+-]*) return 1 ;;
+    *[0-9]*) return 1 ;;
+    [A-Za-z]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 TZ_NOW=""
-if have timedatectl; then
-  TZ_NOW="$(timedatectl show -p Timezone --value 2>/dev/null || echo '')"
+TZ_SRC=""
+_t=""
+if tz_looks_valid "${TZ:-}"; then
+  TZ_NOW="$TZ"
+  TZ_SRC="TZ 环境变量"
+fi
+if [ -z "$TZ_NOW" ] && have timedatectl; then
+  _t="$(timedatectl show -p Timezone --value 2>/dev/null || echo '')"
+  if tz_looks_valid "$_t"; then
+    TZ_NOW="$_t"
+    TZ_SRC="timedatectl"
+  fi
 fi
 if [ -z "$TZ_NOW" ] && [ -r /etc/timezone ]; then
-  TZ_NOW="$(cat /etc/timezone 2>/dev/null || echo '')"
+  _t="$(head -n1 /etc/timezone 2>/dev/null || echo '')"
+  if tz_looks_valid "$_t"; then
+    TZ_NOW="$_t"
+    TZ_SRC="/etc/timezone"
+  fi
 fi
 if [ -z "$TZ_NOW" ]; then
-  TZ_NOW="$(date '+%Z' 2>/dev/null || echo '')"
+  _t="$(date '+%Z' 2>/dev/null || echo '')"
+  if tz_looks_valid "$_t"; then
+    TZ_NOW="$_t"
+    TZ_SRC="date 缩写"
+  fi
+fi
+# 「差 8 小时」只对 UTC 成立：America/New_York 差 13 小时、Europe/Berlin 差 7 或 8 小时（夏令时），
+# 对所有非北京时区一律写死 8 小时，本身就是一条新的错误信息。所以按值分两档，只对 UTC 系说差值。
+TZ_UTC=0
+case "$TZ_NOW" in
+  UTC|Etc/UTC|Etc/GMT|Etc/GMT0|GMT|GMT0|UCT|Universal|Zulu) TZ_UTC=1 ;;
+esac
+# 把「这个时区值从哪读来的」一起打出来：容器里 TZ=Asia/Shanghai 生效后，
+# timedatectl 和 /etc/timezone 仍然报 UTC，不标来源用户会以为脚本读错了。
+TZ_TAG=""
+if [ -n "$TZ_SRC" ]; then
+  TZ_TAG="（来自 ${TZ_SRC}）"
+fi
+TZ_IS_IANA=0
+case "$TZ_NOW" in
+  */*) TZ_IS_IANA=1 ;;
+esac
+TZ_FROM_ENV=0
+if [ "$TZ_SRC" = "TZ 环境变量" ]; then
+  TZ_FROM_ENV=1
 fi
 if [ "$TZ_NOW" = "Asia/Shanghai" ]; then
-  p_ok "时区：${TZ_NOW}"
+  p_ok "时区：${TZ_NOW}${TZ_TAG}"
+  if [ "$TZ_FROM_ENV" = "1" ]; then
+    p_note 'TZ 只影响这个容器里的进程，机器层面（宿主机）那边不受影响，还是原来的时区（多数是 UTC）；日志时间已经对齐，不用再改别处'
+  fi
 elif [ -n "$TZ_NOW" ]; then
-  p_note "时区：${TZ_NOW}（不是北京时区；海外机和默认 UTC 的机器这样属正常，日志按该时区记，不影响体检结论）"
+  if [ "$TZ_UTC" = "1" ]; then
+    p_note "时区：${TZ_NOW}${TZ_TAG}（UTC，日志上的时间比北京时间慢 8 小时；海外机和默认 UTC 的机器这样属正常，不影响体检结论）"
+  elif [ "$TZ_SRC" = "date 缩写" ] && [ "$TZ_IS_IANA" = "0" ]; then
+    p_note "时区：${TZ_NOW}${TZ_TAG}（只是个缩写，看不出具体是哪个时区，只说明日志按这个时区记，不影响体检结论）"
+  else
+    p_note "时区：${TZ_NOW}${TZ_TAG}（不是北京时区；海外机和自选时区的机器这样属正常，日志按该时区记，不影响体检结论）"
+  fi
+  # 容器里的时区是容器自己的一份，和宿主机各算各的：容器内对齐要给 TZ 环境变量，
+  # 在容器里跑 timedatectl set-timezone 多数根本用不了（没有 systemd），改了也留不住。
+  if [ "$IN_CONTAINER" = "1" ]; then
+    if [ "$TZ_FROM_ENV" = "1" ]; then
+      p_note 'TZ 只影响这个容器里的进程，机器层面（宿主机）那边不受影响，还是原来的时区（多数是 UTC）；想把容器日志改成北京时间，把 TZ 换成 Asia/Shanghai 再重启容器即可'
+    else
+      p_note '这一条说的是容器自己的时区，跟宿主机是什么时区无关；要让容器日志对齐北京时间，在启动时给它环境变量 TZ=Asia/Shanghai（docker run -e TZ=Asia/Shanghai ...，docker compose 写在 environment 里），改完重启容器生效'
+      p_note '容器里别用 timedatectl set-timezone：多数容器没有 systemd，命令跑不起来；就算改了容器这一层，容器重建后也跟着没了'
+    fi
+  else
+    if [ "$TZ_FROM_ENV" = "1" ]; then
+      p_note 'TZ 只影响这个进程和它拉起的子进程，机器层面还是原来那个时区；想让整机也改成北京时间，再执行 timedatectl set-timezone Asia/Shanghai（不是必做）'
+    else
+      p_note '想改成北京时间可以执行（不是必做，不改不影响任何检查结论）：timedatectl set-timezone Asia/Shanghai'
+    fi
+  fi
 else
   p_unk "时区：查不到"
 fi
