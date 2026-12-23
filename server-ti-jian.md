@@ -62,12 +62,16 @@
 
 ```bash
 bash <(curl -sSL https://xinghai0.top/app/server-ti-jian.sh)
+# 本站打不开就换这行，后面参数照旧
+bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh)
 ```
 
 或者：
 
 ```bash
 curl -sSL https://xinghai0.top/app/server-ti-jian.sh | bash
+# 本站打不开就换这行
+curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh | bash
 ```
 
 只读模式下脚本不读键盘输入、不写任何文件，管道执行完全没问题。
@@ -79,6 +83,8 @@ curl -sSL https://xinghai0.top/app/server-ti-jian.sh | bash
 
 ```bash
 bash <(curl -sSL https://xinghai0.top/app/server-ti-jian.sh) --verbose
+# 本站打不开就换这行，--verbose 照旧
+bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh) --verbose
 ```
 
 会把你每条检查背后执行的命令和原始返回也打出来。
@@ -87,6 +93,8 @@ bash <(curl -sSL https://xinghai0.top/app/server-ti-jian.sh) --verbose
 
 ```bash
 curl -sSL https://xinghai0.top/app/server-ti-jian.sh -o server-ti-jian.sh
+# 本站打不开就换这行，下完照旧比对哈希
+curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh -o server-ti-jian.sh
 sha256sum server-ti-jian.sh          # 和第五节的哈希值对一遍
 bash server-ti-jian.sh --fix
 ```
