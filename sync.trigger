@@ -1,1 +1,1 @@
-trigger sync 2026-12-23T09:48Z (verify version detection)
+trigger sync 2026-12-23T10:32Z (md: add GitHub mirror commands in section 2)
