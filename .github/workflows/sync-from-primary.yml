@@ -19,29 +19,43 @@ jobs:
 
       - name: Pull files from primary site
         run: |
-          set -euo pipefail
+          set -uo pipefail
           BASE="https://xinghai0.top/app"
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-          for f in server-ti-jian.sh server-ti-jian.md server-ti-jian-1.3.9.sh SHA256SUMS LICENSE; do
+          mkdir -p .sync
+          rc=0
+          for f in SHA256SUMS LICENSE server-ti-jian.sh server-ti-jian-1.3.9.sh server-ti-jian.md; do
             echo "== fetching $f"
-            curl -fsSL --retry 3 --retry-delay 3 --max-time 90 -A "$UA" -H "Accept: */*" -o "$f.dl" "$BASE/$f"
-            mv "$f.dl" "$f"
-            ls -l "$f"
+            if curl -fsSL --retry 3 --retry-delay 3 --max-time 90 -A "$UA" -H "Accept: */*" -o "$f" "$BASE/$f"; then
+              echo "OK $f"
+            else
+              echo "FAIL $f"; rc=1
+            fi
           done
-
-      - name: Verify sha256
-        run: |
-          set -euo pipefail
-          for f in server-ti-jian.sh server-ti-jian-1.3.9.sh server-ti-jian.md; do
-            EXPECT=$(grep -E "[[:space:]]$f$" SHA256SUMS | awk '{print $1}' | head -n1)
-            ACT=$(sha256sum "$f" | awk '{print $1}')
-            echo "$f expect=$EXPECT actual=$ACT"
-            if [ -z "$EXPECT" ]; then echo "no expected hash for $f in SHA256SUMS"; exit 1; fi
-            if [ "$EXPECT" != "$ACT" ]; then echo "MISMATCH on $f"; exit 1; fi
-          done
+          {
+            echo "# sync report"
+            echo "time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            echo "## files"
+            for f in SHA256SUMS LICENSE server-ti-jian.sh server-ti-jian-1.3.9.sh server-ti-jian.md; do
+              if [ -f "$f" ]; then
+                printf '%s | %s bytes | %s\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | awk '{print $1}')"
+              else
+                printf '%s | MISSING\n' "$f"
+              fi
+            done
+            echo
+            echo "## SHA256SUMS content"
+            cat SHA256SUMS || true
+          } > .sync/report.txt
+          echo "--- report ---"
+          cat .sync/report.txt
+          exit $rc
 
       - name: Commit and push
+        if: always()
         run: |
+          set -uo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A

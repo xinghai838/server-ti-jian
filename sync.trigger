@@ -1,1 +1,1 @@
-trigger sync-from-primary workflow
+trigger run 2
