@@ -87,8 +87,9 @@ jobs:
             git push
           fi
 
-      # 新增：当前版本号没有 tag 时，自动打 tag 并建 Release，附件是脚本与哈希清单。
-      # 已有同名 tag 就跳过，不覆盖历史 Release。这步失败不影响上面的同步结果。
+      # 当前版本号没有 tag 时，自动打 tag 并建 Release，附件是脚本与哈希清单。
+      # 同名 tag 已存在时不新建 tag，但仍会把 Release 正文刷成最新格式（地址双写）。
+      # 这步失败不影响上面的同步结果。
       - name: Tag and release
         if: success()
         continue-on-error: true
@@ -107,24 +108,43 @@ jobs:
           TAG="v$VER"
           echo "target tag: $TAG"
 
+          printf '%s\n' \
+            "server-ti-jian $VER · 镜像快照" \
+            "" \
+            "本页与仓库都是镜像，唯一真源是本站。目录地址 https://xinghai0.top/app/ 直接打开是 403，属正常（目录列表已关），请用下面带文件名的地址。" \
+            "" \
+            "**脚本**" \
+            "- 主源：https://xinghai0.top/app/server-ti-jian.sh" \
+            "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh" \
+            "" \
+            "**哈希清单**" \
+            "- 主源：https://xinghai0.top/app/SHA256SUMS" \
+            "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/SHA256SUMS" \
+            "" \
+            "**文档**" \
+            "- 主源：https://xinghai0.top/app/server-ti-jian.md" \
+            "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
+            "" \
+            "**校验**" \
+            "sha256sum -c <(grep '  server-ti-jian\\.sh$' SHA256SUMS)" \
+            "" \
+            "镜像是自动同步的，可能比主源晚一步；两边不一致以主源为准，并照文档第五节核对哈希。" > /tmp/notes.md
+
           git fetch --tags --force origin >/dev/null 2>&1 || true
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "tag $TAG 已存在，跳过"
+            echo "tag $TAG 已存在：不新建 tag，只更新 Release 正文"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release edit "$TAG" --notes-file /tmp/notes.md && echo "release $TAG 正文已更新"
+            else
+              gh release create "$TAG" server-ti-jian.sh SHA256SUMS \
+                --title "server-ti-jian $VER" \
+                --notes-file /tmp/notes.md && echo "release $TAG 已补建"
+            fi
             exit 0
           fi
 
           git tag -a "$TAG" -m "server-ti-jian $VER"
           git push origin "$TAG"
-
-          printf '%s\n' \
-            "镜像快照，主源 https://xinghai0.top/app/" \
-            "" \
-            "- 脚本：server-ti-jian.sh" \
-            "- 哈希清单：SHA256SUMS" \
-            "- 校验：sha256sum -c <(grep '  server-ti-jian\\.sh$' SHA256SUMS)" \
-            "- 文档：https://xinghai0.top/app/server-ti-jian.md" \
-            "" \
-            "本仓库是镜像，内容可能比主源晚一步，以主源为准。" > /tmp/notes.md
 
           gh release create "$TAG" server-ti-jian.sh SHA256SUMS \
             --title "server-ti-jian $VER" \
