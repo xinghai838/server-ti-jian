@@ -14,47 +14,88 @@ jobs:
   backfill:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Rewrite notes for every release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          REPO="${GITHUB_REPOSITORY}"
-          echo "repo: $REPO"
+          REPO="${{ github.repository }}"
+          MD="server-ti-jian.md"
+
+          # 正文里的「本版改了什么」统一从文档第八节抽。单个版本抽不到不算失败，
+          # 降级成一句指向第八节的说明，不中断整个回填。
+          mkdir -p /tmp/sec
+          extract() {
+            ver="$1"
+            out="/tmp/sec/$ver.md"
+            : > "$out"
+            [ -f "$MD" ] || return 0
+            awk -v v="$ver" '
+              {
+                if (!f) {
+                  if ($0 ~ /^###[[:space:]]/) {
+                    line=$0; sub(/^###[[:space:]]+/, "", line)
+                    if (match(line, /^[0-9][0-9.]*/)) {
+                      tv=substr(line,1,RLENGTH); sub(/\.$/,"",tv)
+                      if (tv==v) { f=1; next }
+                    }
+                  }
+                  next
+                }
+                if ($0 ~ /^#{1,4}[[:space:]]/) exit
+                print
+              }
+            ' "$MD" > "$out.raw"
+            awk '{L[NR]=$0; if(NF){if(!s)s=NR; e=NR}} END{if(!s)exit; n=e; if(n-s+1>60)n=s+59; for(i=s;i<=n;i++) print L[i]}' "$out.raw" > "$out"
+          }
+
+          echo "== releases before =="
+          gh release list --repo "$REPO" --limit 100
 
           TAGS=$(gh release list --repo "$REPO" --limit 100 --json tagName -q '.[].tagName')
-          echo "found releases:"
-          printf '%s\n' "$TAGS"
-
-          printf '%s\n' "$TAGS" | sort -V | while read -r TAG; do
-            [ -z "$TAG" ] && continue
+          for TAG in $(printf '%s\n' "$TAGS" | sort -V); do
             VER="${TAG#v}"
-            printf '%s\n' \
-              "server-ti-jian $VER · 镜像快照" \
-              "" \
-              "本页与仓库都是镜像，唯一真源是本站。目录地址 https://xinghai0.top/app/ 直接打开是 403，属正常（目录列表已关），请用下面带文件名的地址。" \
-              "" \
-              "**脚本**" \
-              "- 主源：https://xinghai0.top/app/server-ti-jian.sh" \
-              "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh" \
-              "" \
-              "**哈希清单**" \
-              "- 主源：https://xinghai0.top/app/SHA256SUMS" \
-              "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/SHA256SUMS" \
-              "" \
-              "**文档**" \
-              "- 主源：https://xinghai0.top/app/server-ti-jian.md" \
-              "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
-              "" \
-              "**校验**" \
-              "sha256sum -c <(grep '  server-ti-jian\\.sh$' SHA256SUMS)" \
-              "" \
-              "镜像是自动同步的，可能比主源晚一步；本仓库当前内容不等于该历史版本发布当时的状态。两边不一致一律以主源为准，并照文档第五节核对哈希。" > /tmp/notes.md
+            extract "$VER"
+            SEC="/tmp/sec/$VER.md"
+            echo "-- $TAG (section $(wc -l < "$SEC") lines)"
 
-            if gh release edit "$TAG" --repo "$REPO" --notes-file /tmp/notes.md >/dev/null 2>&1; then
-              echo "OK   $TAG"
-            else
-              echo "FAIL $TAG"
-            fi
+            {
+              printf '%s\n' "server-ti-jian $VER · 镜像快照" ""
+              if [ -s "$SEC" ]; then
+                printf '%s\n' "## 本版改了什么" ""
+                cat "$SEC"
+                printf '\n%s\n\n' "以上摘自文档第八节，完整逐版记录：https://xinghai0.top/app/server-ti-jian.md"
+              else
+                printf '%s\n\n' "本版改动详见文档第八节：https://xinghai0.top/app/server-ti-jian.md"
+              fi
+              printf '%s\n' "---" ""
+              printf '%s\n' \
+                "本页与仓库都是镜像，唯一真源是本站；**本仓库当前内容不等于该历史版本发布当时的状态**。目录地址 https://xinghai0.top/app/ 直接打开是 403，属正常（目录列表已关），请用下面带文件名的地址。" \
+                "" \
+                "**脚本**" \
+                "- 主源：https://xinghai0.top/app/server-ti-jian.sh" \
+                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh" \
+                "" \
+                "**哈希清单**" \
+                "- 主源：https://xinghai0.top/app/SHA256SUMS" \
+                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/SHA256SUMS" \
+                "" \
+                "**文档**" \
+                "- 主源：https://xinghai0.top/app/server-ti-jian.md" \
+                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
+                "" \
+                "**校验**" \
+                "sha256sum -c <(grep '  server-ti-jian\\.sh$' SHA256SUMS)" \
+                "" \
+                "**历史版本附件**" \
+                "本页附件只包含当时发布的两份文件（脚本与哈希清单）；其余文件请看当前主源，两边不一致以主源为准，并照文档第五节核对哈希。"
+            } > /tmp/notes.md
+
+            gh release edit "$TAG" --repo "$REPO" --notes-file /tmp/notes.md || echo "WARN: $TAG 更新失败"
           done
-          echo "backfill finished"
+
+          echo "== releases after =="
+          gh release list --repo "$REPO" --limit 100
