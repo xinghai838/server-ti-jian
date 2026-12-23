@@ -1,0 +1,53 @@
+name: sync-from-primary
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'sync.trigger'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pull files from primary site
+        run: |
+          set -euo pipefail
+          BASE="https://xinghai0.top/app"
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+          for f in server-ti-jian.sh server-ti-jian.md server-ti-jian-1.3.9.sh SHA256SUMS LICENSE; do
+            echo "== fetching $f"
+            curl -fsSL --retry 3 --retry-delay 3 --max-time 90 -A "$UA" -H "Accept: */*" -o "$f.dl" "$BASE/$f"
+            mv "$f.dl" "$f"
+            ls -l "$f"
+          done
+
+      - name: Verify sha256
+        run: |
+          set -euo pipefail
+          for f in server-ti-jian.sh server-ti-jian-1.3.9.sh server-ti-jian.md; do
+            EXPECT=$(grep -E "[[:space:]]$f$" SHA256SUMS | awk '{print $1}' | head -n1)
+            ACT=$(sha256sum "$f" | awk '{print $1}')
+            echo "$f expect=$EXPECT actual=$ACT"
+            if [ -z "$EXPECT" ]; then echo "no expected hash for $f in SHA256SUMS"; exit 1; fi
+            if [ "$EXPECT" != "$ACT" ]; then echo "MISMATCH on $f"; exit 1; fi
+          done
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "sync: mirror from xinghai0.top [skip ci]"
+            git push
+          fi
