@@ -2,7 +2,7 @@
 # =============================================================================
 #  server-ti-jian · 服务器体检脚本
 #  作者：xinghai0 • 不止代码
-#  版本：1.3.9（只读体检 + 可修复）
+#  版本：1.3.10（只读体检 + 可修复）
 #
 #  【许可 · MIT 开源】
 #      这是个个人项目。最初只是自己修服务器时嫌一条条查太麻烦才写的，
@@ -74,7 +74,7 @@ fi
 
 set -uo pipefail
 
-SCRIPT_VERSION="1.3.9"
+SCRIPT_VERSION="1.3.10"
 FIX_MODE=0
 VERBOSE=0
 
@@ -87,7 +87,7 @@ for arg in "$@"; do
     --verbose) VERBOSE=1 ;;
     -h|--help)
       cat <<'HELP'
-服务器体检脚本 v1.3.9
+服务器体检脚本 v1.3.10
 
 用法：
   bash server-ti-jian.sh              只读体检（默认，安全）
@@ -418,14 +418,25 @@ else
   fi
 fi
 
-TZ_NOW="$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo '')"
-[ -z "$TZ_NOW" ] && TZ_NOW="$(date '+%Z' 2>/dev/null || echo '')"
-if [ -n "$TZ_NOW" ]; then
-  if [ "$TZ_NOW" = "Asia/Shanghai" ] || [ "$TZ_NOW" = "CST" ]; then
-    p_ok "时区：${TZ_NOW}"
-  else
-    p_warn "时区：${TZ_NOW}（不是 Asia/Shanghai，日志时间可能对不上）"
-  fi
+# 时区只影响「日志时间跟你脑子里的时间对不对得上」，不影响机器好坏：
+# 海外机、默认 UTC 的机器本来就该是非北京时区，判成「注意」会让新手以为机器坏了。
+# 这里统一用 p_note：只打印一行提示，不进四色计数；只有真查到 Asia/Shanghai 才给绿勾。
+# 判据不认 CST：这个缩写本身有歧义（美国中部时间也叫 CST），只认 IANA 名。
+# 取值顺序：timedatectl 的 Timezone → /etc/timezone → date 的 %Z（最后一条只是兜底参考）。
+TZ_NOW=""
+if have timedatectl; then
+  TZ_NOW="$(timedatectl show -p Timezone --value 2>/dev/null || echo '')"
+fi
+if [ -z "$TZ_NOW" ] && [ -r /etc/timezone ]; then
+  TZ_NOW="$(cat /etc/timezone 2>/dev/null || echo '')"
+fi
+if [ -z "$TZ_NOW" ]; then
+  TZ_NOW="$(date '+%Z' 2>/dev/null || echo '')"
+fi
+if [ "$TZ_NOW" = "Asia/Shanghai" ]; then
+  p_ok "时区：${TZ_NOW}"
+elif [ -n "$TZ_NOW" ]; then
+  p_note "时区：${TZ_NOW}（不是北京时区；海外机和默认 UTC 的机器这样属正常，日志按该时区记，不影响体检结论）"
 else
   p_unk "时区：查不到"
 fi
@@ -781,6 +792,12 @@ section "7/9" "防火墙"
 
 FW_ACTIVE=0
 FW_REPORTED=0
+# FW_MGR：真正「在管」的那套（ufw / firewalld / nftables / iptables）。
+# 跟 FW_TOOL 是两码事——FW_TOOL 记的是「装了哪个」（ufw 优先），
+# 生产机上常见「ufw 装着但 inactive、实际由 nftables 在管」，
+# 这时若拿 FW_TOOL 去说「已在用 ufw」，等于告诉用户两套规则体系的错答案。
+# 规矩：凡把 FW_ACTIVE 置 1 的分支，都必须同时给 FW_MGR 赋值。
+FW_MGR=""
 # 装了但没启用的，先只记状态，不急着下结论：
 # 一台机器完全可以 ufw 装着没开、却用 nft / iptables 在管，
 # 老版本在 ufw 那条分支就把 FW_REPORTED 置 1，后面的 nft、iptables 全被跳过，
@@ -805,6 +822,7 @@ if have ufw; then
   vraw "$UFW_OUT"
   if printf '%s' "$UFW_OUT" | grep -qi 'Status: active'; then
     FW_ACTIVE=1
+    FW_MGR="ufw"
     RULE_N="$(printf '%s\n' "$UFW_OUT" | grep -c '^\[\|ALLOW\|DENY')"
     p_ok "防火墙：ufw 已启用（约 ${RULE_N} 条规则）"
   elif printf '%s' "$UFW_OUT" | grep -qi 'Status: inactive'; then
@@ -817,6 +835,7 @@ if [ "$FW_ACTIVE" = "0" ] && have firewall-cmd; then
   vraw "$FD_STATE"
   if [ "$FD_STATE" = "running" ]; then
     FW_ACTIVE=1
+    FW_MGR="firewalld"
     FD_PORTS="$(firewall-cmd --list-ports 2>/dev/null || echo '')"
     p_ok "防火墙：firewalld 已启用（放行端口：${FD_PORTS:-无}）"
   else
@@ -901,21 +920,27 @@ EOF
 
   if [ "$NFT4_ON" = "1" ] && [ "$NFT6_ON" = "1" ]; then
     FW_ACTIVE=1
+    FW_MGR="nftables"
     p_ok "防火墙：nftables 在管，IPv4 与 IPv6 的 input 默认策略都是 DROP，另有 ${NFT_REAL} 条放行规则${NFT_TAIL}"
   elif [ "$NFT4_ON" = "1" ] && [ "$NFT6_SEEN" = "1" ]; then
     FW_ACTIVE=1
+    FW_MGR="nftables"
     p_warn "防火墙：nftables 只关住了 IPv4（input 默认 DROP，另有 ${NFT_REAL} 条放行规则），IPv6 那张表的 input 默认策略是 accept，v6 方向对外是开着的${NFT_TAIL}"
   elif [ "$NFT4_ON" = "1" ] && [ "$IPV6_ON" = "1" ]; then
     FW_ACTIVE=1
+    FW_MGR="nftables"
     p_warn "防火墙：nftables 只覆盖 IPv4（input 默认 DROP，另有 ${NFT_REAL} 条放行规则），这台机器 IPv6 是启用状态但整套 ruleset 里没有任何 v6 表，v6 方向对外是开着的${NFT_TAIL}"
   elif [ "$NFT4_ON" = "1" ]; then
     FW_ACTIVE=1
+    FW_MGR="nftables"
     p_ok "防火墙：nftables 在管，input 默认策略是 DROP，另有 ${NFT_REAL} 条放行规则（本机未启用 IPv6，无需 v6 规则）${NFT_TAIL}"
   elif [ "$NFT6_ON" = "1" ]; then
     FW_ACTIVE=1
+    FW_MGR="nftables"
     p_warn "防火墙：只有 IPv6 被 nftables 关住了，IPv4 的 input 默认策略是 accept，v4 方向对外是开着的${NFT_TAIL}"
   elif [ "$NFT_RDROP" -gt 0 ] 2>/dev/null; then
     FW_ACTIVE=1
+    FW_MGR="nftables"
     p_warn "防火墙：nftables 有 ${NFT_REAL} 条规则，但 input 默认策略是 accept，只靠其中 ${NFT_RDROP} 条 drop 规则兜底（漏一条就是对外开门）${NFT_TAIL}"
   elif [ "$NFT_REAL" -gt 0 ] 2>/dev/null; then
     FW_REPORTED=1
@@ -947,6 +972,7 @@ if [ "$FW_ACTIVE" = "0" ] && [ "$FW_REPORTED" = "0" ] && have iptables; then
   case "$IPT_POL" in
     DROP|REJECT)
       FW_ACTIVE=1
+      FW_MGR="iptables"
       # 1.3.5 修正：这一段原来只读 iptables -S，那是纯 IPv4，
       # 「v4 关了门、v6 全开」照样给绿勾。这里把 ip6tables 的 INPUT 策略一并读进来判。
       IPT6_POL=""; IPT6_ON=0
@@ -969,6 +995,7 @@ if [ "$FW_ACTIVE" = "0" ] && [ "$FW_REPORTED" = "0" ] && have iptables; then
     *)
       if [ "$IPT_DROP" -gt 0 ] 2>/dev/null; then
         FW_ACTIVE=1
+        FW_MGR="iptables"
         p_warn "防火墙：iptables 有 ${IPT_REAL} 条自建规则，但 INPUT 默认策略是 ACCEPT，只靠其中 ${IPT_DROP} 条 DROP 规则兜底（漏一条就是对外开门）${IPT_TAIL}"
       elif [ "$IPT_F2B" -gt 0 ] 2>/dev/null; then
         FW_REPORTED=1
@@ -1473,7 +1500,7 @@ fix_firewall() {
   fx_detect_ssh_port
 
   if [ "$FW_ACTIVE" = "1" ]; then
-    printf '  现状：已经有在用的防火墙（%s），这一项本来就合格，不用动。\n' "${FW_TOOL:-未识别}"
+    printf '  现状：已经有在用的防火墙（%s），这一项本来就合格，不用动。\n' "${FW_MGR:-未识别}"
     printf '  %s再往上叠一套别的（比如 ufw）会跟现有规则打架，比不装还危险，所以这里不做任何改动。%s\n' "$C_DIM" "$C_RESET"
     printf '  确实想换一套的话手工来：先停旧的、再装新的，而且第一步永远是先放行 SSH。\n'
     return 0
@@ -2048,7 +2075,7 @@ else
         *)       F2B_NOW="查不到" ;;
       esac
       if [ "$FW_ACTIVE" = "1" ]; then
-        FW_NOW="已在用 ${FW_TOOL:-防火墙}"
+        FW_NOW="已在用 ${FW_MGR:-防火墙}"
       else
         FW_NOW="没有在用的防火墙"
       fi
