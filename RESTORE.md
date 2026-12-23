@@ -1,6 +1,6 @@
 # 只剩这个仓库时，怎么把 `/app/` 恢复回来
 
-先说清楚 `/app/` 是什么：`https://xinghai0.top/app/` 是 nginx 上一个 `alias` 静态目录，指向 `/www/wwwroot/works/`，不跑 PHP、不连数据库、没有后台。所以“恢复”就三件事：把文件放回那个目录、让 nginx 指向它、把发布脚本挡住不许对外。
+先说清楚 `/app/` 是什么：`https://xinghai0.top/app/` 是 nginx 上一个 `alias` 静态目录，指向 `/www/wwwroot/works/`，不跑 PHP、不连数据库、没有后台。所以"恢复"就三件事：把文件放回那个目录、让 nginx 指向它、把发布脚本挡住不许对外。
 
 适用范围：服务器重装、`/www/wwwroot/works/` 被误删、迁到新机器。
 
@@ -28,7 +28,7 @@ cp -a /tmp/stj/server-ti-jian.sh /tmp/stj/server-ti-jian.md /tmp/stj/SHA256SUMS 
 cd /www/wwwroot/works && sha256sum -c <(grep '  server-ti-jian\.sh$' SHA256SUMS)
 ```
 
-仓库里没有历史存档（`server-ti-jian-1.x.x.sh`）。旧版本只有本站 `backups/` 里那份才是权威，仓库只保证“当前版本”能从零恢复。要留旧版本，自己按现行文件另存。
+仓库里没有历史存档（`server-ti-jian-1.x.x.sh`）。旧版本只有本站 `backups/` 里那份才是权威，仓库只保证"当前版本"能从零恢复。要留旧版本，自己按现行文件另存。
 
 ## 2. 放对权限
 
@@ -39,7 +39,7 @@ chmod 755 server-ti-jian.sh
 chmod 644 SHA256SUMS LICENSE server-ti-jian.md
 ```
 
-宝塔站点默认跑在 `www` 用户下；不是宝塔的活，换成 nginx 实际运行用户（`ps -o user= -C nginx`）。
+宝塔站点默认跑在 `www` 用户下；不是宝塔的话，换成 nginx 实际运行用户（`ps -o user= -C nginx`）。
 
 ## 3. 加 nginx 规则（这一步最容易漏）
 
