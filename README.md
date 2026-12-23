@@ -4,12 +4,14 @@
 
 ## 在哪拿
 
+**只想看文档、不想碰终端？在浏览器里直接点这个就能读：** https://github.com/xinghai838/server-ti-jian/blob/main/server-ti-jian.md —— 打开就是排版好的网页，表格和代码块都在，不用下载也不用敲命令。
+
 主源是 `xinghai0.top`，本仓库是镜像。下面每条都给了两边，**本站打不开时用右边那列，效果一样**。
 
 | 用途 | 本站（主，唯一真源） | 本仓库（镜像，本站打不开时用） |
 | --- | --- | --- |
+| 文档（在浏览器里直接看） | https://xinghai0.top/app/server-ti-jian.md | https://github.com/xinghai838/server-ti-jian/blob/main/server-ti-jian.md |
 | 脚本下载 | https://xinghai0.top/app/server-ti-jian.sh | https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh |
-| 文档（在网页上直接看） | https://xinghai0.top/app/server-ti-jian.md | https://github.com/xinghai838/server-ti-jian/blob/main/server-ti-jian.md |
 | 文档原文（给 curl / wget 用） | https://xinghai0.top/app/server-ti-jian.md | https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md |
 | 哈希清单 | https://xinghai0.top/app/SHA256SUMS | https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/SHA256SUMS |
 | 许可原文 | https://xinghai0.top/app/LICENSE | https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/LICENSE |
@@ -21,6 +23,8 @@
 **别把两边混着用**：脚本从哪边拿，`SHA256SUMS` 就从哪边拿。混着用的时候，一旦镜像比本站晚一步，校验会报 `FAILED`，看着像文件坏了，其实只是版本不同。
 
 ## 复制就能用
+
+下面的命令是给要下载脚本的人用的，只是看文档的划到上面表格第一行就行。
 
 本站能打开时，走主源：
 
@@ -39,18 +43,6 @@ sha256sum -c <(grep '  server-ti-jian\.sh$' SHA256SUMS)
 ```
 
 看到 `server-ti-jian.sh: OK` 再往下用。
-
-不想开浏览器，想直接在终端里读文档：
-
-```bash
-curl -fsSL https://xinghai0.top/app/server-ti-jian.md | less
-```
-
-本站打不开时同样换镜像地址：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md | less
-```
 
 一个必须记住的坑：**给 `curl` / `wget` 的 GitHub 地址必须是 `raw.githubusercontent.com`**，不能写成 `github.com/xinghai838/server-ti-jian/blob/main/...`。后者是给人看的网页，下回来是 HTML，不是脚本。
 
