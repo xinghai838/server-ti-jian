@@ -25,9 +25,9 @@
 
 1. **`https://xinghai0.top/app/` 这个目录地址在浏览器里打开是 403，不是坏了。** 它是发布目录，故意关掉了目录列表（不让人一眼看全所有历史存档），所以只能按上面带具体文件名的地址下载，光写目录取不到东西。
 2. **给 `curl` / `wget` 用的 GitHub 地址必须是 `raw.githubusercontent.com`**，不能写成 `github.com/xinghai838/server-ti-jian/blob/main/...`。后者是网页，下回来的是 HTML，不是脚本。
-3. **镜像可能比本站晚，眼下甚至还没推上去。** 往仓库推文件是手工动作，不在发布脚本的自动流程里。截至本文档这一版（1.3.9），仓库的写权限还没打通，`main` 上只有一个初始 `README.md`，上表那三个 `raw.githubusercontent.com` 地址暂时取不到东西 —— **只认本站**。等仓库同步完成后，镜像的价值是多一个独立来源用来交叉核对，不是替代本站。
+3. **镜像是自动同步的，可能比本站晚。** 仓库的写权限一直没打通（挂的是只读 deploy key），所以镜像不是靠 `git push` 推的：仓库里有一个 GitHub Actions 工作流（`.github/workflows/sync-from-primary.yml`），由 GitHub 自己从本站把 `server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-1.3.9.sh`、`SHA256SUMS`、`LICENSE` 抓回仓库。本站更新之后，往仓库根目录的 `sync.trigger` 里写点新内容提交一次，工作流就会跑，跑完镜像就跟本站对齐。镜像的价值是多一个独立来源用来交叉核对，**不是替代本站**；两边不一致就以本站为准，并照样核对第五节哈希。
 
-安全底线没变：安全底线没变：每一条命令都会**先打印出来并说明干什么**，必须输入 `y` 才执行；输入别的就退出，什么都不做。执行前备份配置、执行后验证，**验证不过自动回滚**。
+安全底线没变：每一条命令都会**先打印出来并说明干什么**，必须输入 `y` 才执行；输入别的就退出，什么都不做。执行前备份配置、执行后验证，**验证不过自动回滚**。
 
 ---
 
@@ -724,7 +724,7 @@ sha256sum -c SHA256SUMS
 
 - 已完成：脚本与本文档按 MIT 口径发布，脚本头部写明许可，无凭据、无私有地址；
 - 已完成：`LICENSE` 文件（MIT 原文）已放进下载目录，与脚本同级；
-- 还没做完：仓库内容的同步。`https://github.com/xinghai838/server-ti-jian` 已经建好、公开、许可描述也填了，但写权限还没打通（目前挂的是只读 deploy key），所以**里面只有一个占位 `README.md`**，脚本、本文档、`LICENSE`、`RESTORE.md` 都还没推上去；本文档官方地址表里那几个 `raw.githubusercontent.com` 镜像地址，在同步完成前取不到东西。所以眼下的**唯一可信来源仍是 `https://xinghai0.top/app/server-ti-jian.sh`**，别处转发的文件请照样核对第五节哈希；仓库以后有文件了，也一样要核对。
+- 已完成：仓库内容的同步。`https://github.com/xinghai838/server-ti-jian` 已建好并公开，`server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-1.3.9.sh`、`SHA256SUMS`、`LICENSE`、`README.md`、`RESTORE.md` 都已在 `main` 上，哈希与本站完全一致。同步由仓库内的 GitHub Actions 工作流完成（写权限没打通，所以不走 `git push`），本站更新后往 `sync.trigger` 提交一次即可对齐。但**唯一可信来源仍是 `https://xinghai0.top/app/server-ti-jian.sh`**，别处转发的文件请照样核对第五节哈希。
 
 用 MIT 而不是 GPL 的理由很简单：这脚本是给人拿去修自己机器的，不是要绑住谁。谁想改进后放进自己的运维工具链、甚至卖服务，都可以，只要别声称是自己原创、别删掉版权行。
 
