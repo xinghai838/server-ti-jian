@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Rewrite notes for every release
         env:
@@ -52,6 +54,44 @@ jobs:
             awk '{L[NR]=$0; if(NF){if(!s)s=NR; e=NR}} END{if(!s)exit; n=e; if(n-s+1>60)n=s+59; for(i=s;i<=n;i++) print L[i]}' "$out.raw" > "$out"
           }
 
+          # 把正文拼出来：标题 + 本版改动 + 地址双写 + 校验。
+          # $1 版本号  $2 是否历史空附件版（1=是）
+          build_notes() {
+            ver="$1"; legacy="${2:-0}"; sec="/tmp/sec/$ver.md"; arc="server-ti-jian-$ver.sh"
+            printf '%s\n' "server-ti-jian $ver · 镜像快照" ""
+            if [ -s "$sec" ]; then
+              printf '%s\n' "## 本版改了什么" ""
+              cat "$sec"
+              printf '\n%s\n\n' "以上摘自文档第八节，完整逐版记录：https://xinghai0.top/app/server-ti-jian.md"
+            else
+              printf '%s\n\n' "本版改动详见文档第八节：https://xinghai0.top/app/server-ti-jian.md"
+            fi
+            printf '%s\n' "---" ""
+            if [ "$legacy" = "1" ]; then
+              printf '%s\n\n' "**这个版本没有附件**：主源 https://xinghai0.top/app/$arc 已不存在（那会儿还没有归档机制），拿不到当年的脚本本体，也就不放一个不相干的文件冒充。要用脚本请取当前版本。本页只作为版本索引，tag 指向仓库最早的提交，不代表当时仓库的状态。"
+            fi
+            printf '%s\n' \
+              "本页与仓库都是镜像，唯一真源是本站；**本仓库当前内容不等于该历史版本发布当时的状态**。目录地址 https://xinghai0.top/app/ 直接打开是 403，属正常（目录列表已关），请用下面带文件名的地址。" \
+              "" \
+              "**脚本**" \
+              "- 主源：https://xinghai0.top/app/server-ti-jian.sh" \
+              "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh" \
+              "" \
+              "**哈希清单**" \
+              "- 主源：https://xinghai0.top/app/SHA256SUMS" \
+              "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/SHA256SUMS" \
+              "" \
+              "**文档**" \
+              "- 主源：https://xinghai0.top/app/server-ti-jian.md" \
+              "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
+              "" \
+              "**校验**" \
+              "sha256sum -c <(grep '  server-ti-jian\\.sh$' SHA256SUMS)" \
+              "" \
+              "**历史版本附件**" \
+              "本页附件只包含当时发布的两份文件（脚本与哈希清单）；其余文件请看当前主源，两边不一致以主源为准，并照文档第五节核对哈希。"
+          }
+
           echo "== releases before =="
           gh release list --repo "$REPO" --limit 100
 
@@ -59,43 +99,37 @@ jobs:
           for TAG in $(printf '%s\n' "$TAGS" | sort -V); do
             VER="${TAG#v}"
             extract "$VER"
-            SEC="/tmp/sec/$VER.md"
-            echo "-- $TAG (section $(wc -l < "$SEC") lines)"
-
-            {
-              printf '%s\n' "server-ti-jian $VER · 镜像快照" ""
-              if [ -s "$SEC" ]; then
-                printf '%s\n' "## 本版改了什么" ""
-                cat "$SEC"
-                printf '\n%s\n\n' "以上摘自文档第八节，完整逐版记录：https://xinghai0.top/app/server-ti-jian.md"
-              else
-                printf '%s\n\n' "本版改动详见文档第八节：https://xinghai0.top/app/server-ti-jian.md"
-              fi
-              printf '%s\n' "---" ""
-              printf '%s\n' \
-                "本页与仓库都是镜像，唯一真源是本站；**本仓库当前内容不等于该历史版本发布当时的状态**。目录地址 https://xinghai0.top/app/ 直接打开是 403，属正常（目录列表已关），请用下面带文件名的地址。" \
-                "" \
-                "**脚本**" \
-                "- 主源：https://xinghai0.top/app/server-ti-jian.sh" \
-                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh" \
-                "" \
-                "**哈希清单**" \
-                "- 主源：https://xinghai0.top/app/SHA256SUMS" \
-                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/SHA256SUMS" \
-                "" \
-                "**文档**" \
-                "- 主源：https://xinghai0.top/app/server-ti-jian.md" \
-                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
-                "" \
-                "**校验**" \
-                "sha256sum -c <(grep '  server-ti-jian\\.sh$' SHA256SUMS)" \
-                "" \
-                "**历史版本附件**" \
-                "本页附件只包含当时发布的两份文件（脚本与哈希清单）；其余文件请看当前主源，两边不一致以主源为准，并照文档第五节核对哈希。"
-            } > /tmp/notes.md
-
+            echo "-- $TAG (section $(wc -l < "/tmp/sec/$VER.md") lines)"
+            build_notes "$VER" 0 > /tmp/notes.md
             gh release edit "$TAG" --repo "$REPO" --notes-file /tmp/notes.md || echo "WARN: $TAG 更新失败"
+          done
+
+          # 补：文档第八节记了、仓库里却还没有 Release 的旧版本（例如 1.0.0 / 1.1.0）。
+          # 只补「版本号不高于当前脚本版本」的，避免把文档里的未来计划版提前建成 Release。
+          # 这些版本没有存档脚本可做附件，所以附件为空、正文里写明原因；
+          # --latest=false 是关键：否则 GitHub 会把刚补的旧版标成 Latest，首页就会显示成老版本。
+          CUR=$(sed -n 's/^[[:space:]]*SCRIPT_VERSION="\{0,1\}\([0-9][0-9.]*\)"\{0,1\}.*/\1/p' server-ti-jian.sh 2>/dev/null | head -1)
+          EARLIEST=$(git rev-list --max-parents=0 HEAD | tail -1)
+          echo "== current=$CUR earliest=$EARLIEST =="
+          MDVERS=$(grep -E '^###[[:space:]]+[0-9]' "$MD" 2>/dev/null | sed -E 's/^###[[:space:]]+([0-9][0-9.]*).*/\1/') || MDVERS=""
+          for VER in $(printf '%s\n' "$MDVERS" | sort -V); do
+            [ -z "$VER" ] && continue
+            TAG="v$VER"
+            if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then continue; fi
+            if [ -n "${CUR:-}" ]; then
+              LOW=$(printf '%s\n%s\n' "$VER" "$CUR" | sort -V | head -1)
+              if [ "$LOW" != "$VER" ]; then echo "skip $VER（高于当前 $CUR）"; continue; fi
+            fi
+            extract "$VER"
+            build_notes "$VER" 1 > /tmp/notes.md
+            if gh release create "$TAG" --repo "$REPO" --target "$EARLIEST" --title "server-ti-jian $VER" --notes-file /tmp/notes.md --latest=false; then
+              echo "补充 Release $TAG（无附件）"
+            else
+              echo "WARN: 补建 $TAG 失败"
+            fi
           done
 
           echo "== releases after =="
           gh release list --repo "$REPO" --limit 100
+          echo "== latest =="
+          gh release view --repo "$REPO" --json tagName -q '.tagName' || true
