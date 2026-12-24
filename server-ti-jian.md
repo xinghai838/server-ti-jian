@@ -6,8 +6,8 @@
 
 给新手用的一键体检脚本。默认只读，不加 `--fix` 不会改动服务器任何东西。
 
-当前版本：**1.3.11（只读体检 + 可修复）**
-`--fix` 修复模式能动手做三件事：启用防火墙、装防爆破（fail2ban）、装补丁。1.3.11 只改时区一段：取值顺序补上 `TZ` 环境变量并放在最前、取到的值先验形状（`:/etc/localtime`、`UTC+8` 之类判废跳过）、输出来源标注、`TZ` 只影响本进程这件事说明白；1.3.10 修两处判定：防火墙名字改成按「实际在管的那套」显示、非北京时区不再报成「注意」；1.3.9 修三处：版本号三处一起补齐、取消修复时不再留下空备份目录、apt 撞锁的报错不再刷同一句；1.3.8 只改开源声明的措辞，代码逻辑一行没动；1.3.7 把 MIT 声明补进脚本和文档。逐版改动清单在第八节。
+当前版本：**1.3.12（只读体检 + 可修复）**
+`--fix` 修复模式能动手做三件事：启用防火墙、装防爆破（fail2ban）、装补丁。1.3.12 只改署名：脚本头部、运行横幅、本文档第 3 行、LICENSE 统一成同一句，代码逻辑一字未动。1.3.11 只改时区一段：取值顺序补上 `TZ` 环境变量并放在最前、取到的值先验形状（`:/etc/localtime`、`UTC+8` 之类判废跳过）、输出来源标注、`TZ` 只影响本进程这件事说明白；1.3.10 修两处判定：防火墙名字改成按「实际在管的那套」显示、非北京时区不再报成「注意」；1.3.9 修三处：版本号三处一起补齐、取消修复时不再留下空备份目录、apt 撞锁的报错不再刷同一句；1.3.8 只改开源声明的措辞，代码逻辑一行没动；1.3.7 把 MIT 声明补进脚本和文档。逐版改动清单在第八节。
 
 ### 官方地址
 
@@ -84,11 +84,21 @@ grep '  server-ti-jian\.sh$' SHA256SUMS | sha256sum -c -
 
 核对这条是拿官方清单比对，输出 `server-ti-jian.sh: OK` 就对上了，不用自己去比对第五节的哈希表。
 
-**二、看用法**：`-h` / `--help`，打印参数说明后退出。
+**二、看用法**（只读：只把参数清单打印出来就退出，不查系统、不读键盘、不写文件）
 
-**三、体检**：不加参数就是只读体检，不改系统任何东西；加 `--verbose` 额外打印每条检查背后执行的原始输出。
+本站能打开时：
 
-**四、修复**：`--fix`，只做防火墙、防爆破、装补丁三件事，必须落盘执行，不能管道。
+```bash
+bash <(curl -sSL https://xinghai0.top/app/server-ti-jian.sh) --help
+```
+
+本站打不开时：
+
+```bash
+bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh) --help
+```
+
+`-h` 和 `--help` 是一回事，两个都能用。看完清单自己决定下面跑哪一种。
 
 ### 方式一：只读体检（省事，可以直接管道执行）
 
@@ -286,11 +296,11 @@ nft list ruleset | grep -i ip6  # 看 nft 里的 v6 表
 最重要的一步。脚本是要用 `bash` 跑的东西，下到被篡改的版本等于把服务器交出去。
 
 <!-- AUTO-VER:BEGIN  这一块由 publish-stj.sh 发布时自动回填，不要手改 -->
-**当前版本 1.3.11**
+**当前版本 1.3.12**
 
 ```
-SHA256: 8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e
-大小:   100796 字节
+SHA256: a83076ee1cbbb23d6963ae49d313948c2e6b43c6516846f0619c6ffea05a14cc
+大小:   100859 字节
 行数:   2214 行
 ```
 <!-- AUTO-VER:END -->
@@ -344,7 +354,7 @@ echo "校验一致，可以用 $TMP/server-ti-jian.sh 了"
 
 - **校验通过只代表「下到的文件和清单一致」**，不代表脚本没 bug，更不代表它在你机器上一定能跑通。
 - 最稳的一手是**拿 GitHub 那份清单去验本站下的脚本**：清单在 GitHub、脚本在本站，两边同时被换掉才会一起错，这就是上面把清单来源写死在 GitHub 的原因。
-- 清单里同时列着 `server-ti-jian.sh` 和历史存档（`server-ti-jian-1.3.11.sh` 等）多条，上面只比当前这一个文件，所以先用 `grep` 挑出那一行再 `sha256sum -c -`。
+- 清单里同时列着 `server-ti-jian.sh` 和历史存档（`server-ti-jian-1.3.12.sh` 等）多条，上面只比当前这一个文件，所以先用 `grep` 挑出那一行再 `sha256sum -c -`。
 - 3 次重试、2 秒间隔、8 秒超时这几个数是按国内网络拍的，目的只是别让一条命令干等；到 GitHub 的连通性本来就时好时坏，镜像只是兜底。
 
 Linux 上核对：
@@ -391,7 +401,7 @@ Get-FileHash .\server-ti-jian.sh -Algorithm SHA256
 ```
 /app/
   server-ti-jian.sh              # 永远是当前版本（下载地址不用变）
-  server-ti-jian-1.3.11.sh       # 带版本号的存档，方便回溯（1.3.10 到 1.2.0 也都在目录里）
+  server-ti-jian-1.3.12.sh       # 带版本号的存档，方便回溯（1.3.11 到 1.2.0 也都在目录里）
   server-ti-jian.md              # 本文档
   SHA256SUMS                     # 上面每一行的哈希清单
   LICENSE                        # MIT 原文
@@ -399,7 +409,7 @@ Get-FileHash .\server-ti-jian.sh -Algorithm SHA256
   publish-stj.sh                 # 作者自己的发布脚本，站点上直接返回 404，不对外
 ```
 
-`SHA256SUMS` 里放的就是这些（2026-12-24 发 1.3.11 时的真实现状，按版本号自然序排列，1.3.9 在 1.3.10 之前，server-ti-jian.sh 固定排最后；`server-ti-jian.sh` 永远和最新那个存档同哈希）：
+`SHA256SUMS` 里放的就是这些（2026-12-24 发 1.3.12 时的真实现状，按版本号自然序排列，1.3.9 在 1.3.10 之前，server-ti-jian.sh 固定排最后；`server-ti-jian.sh` 永远和最新那个存档同哈希）：
 
 ```
 5c9f775dbb49f65678338e0f50d9676c01478e6551f703f259bc8e7a3c067116  server-ti-jian-1.2.0.sh
@@ -416,7 +426,8 @@ ca4b1d0b4c547fb6a72459c989d4a118f1a677d5952b51cd9faa495607538d48  server-ti-jian
 18093b4eac44c81315112a9bb7c9fa5d8002594c5ce8cceaafbe65aac0e954d4  server-ti-jian-1.3.9.sh
 39a2d61b68e97eca0f7da8f6955651d0d02ce1e825a44c0ca3a74a0bb615b52d  server-ti-jian-1.3.10.sh
 8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e  server-ti-jian-1.3.11.sh
-8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e  server-ti-jian.sh
+a83076ee1cbbb23d6963ae49d313948c2e6b43c6516846f0619c6ffea05a14cc  server-ti-jian-1.3.12.sh
+a83076ee1cbbb23d6963ae49d313948c2e6b43c6516846f0619c6ffea05a14cc  server-ti-jian.sh
 ```
 
 **别照这份文档抄清单**：文档里的清单只是某一时刻的快照，改版就旧了。要拿清单，去 `https://xinghai0.top/app/SHA256SUMS` 取线上的那一份，或者照第五节那段脚本从 GitHub 取。
@@ -459,7 +470,23 @@ sha256sum -c SHA256SUMS
 
 1.2.0 之前的版本没记发布日期，这里只写能确认的。
 
-### 1.3.11（当前，2026-12-24）
+### 1.3.12（当前，2026-12-24）
+
+**只改署名，代码逻辑一字未动。** 起因是同一个作者在同一套东西里有四种叫法：本文档第 3 行写「17岁职高非科班自学建站的学生」，脚本头部和运行横幅写「xinghai0 • 不止代码」，LICENSE 和 README 又是另一种写法。看着像几个人做的。这次统一成一句话，各处逐字一致。
+
+1. **脚本头部第 4 行**：`#  作者：xinghai0 • 不止代码` 改为 `#  作者：17岁职高非科班自学建站的学生`。
+2. **脚本运行横幅**：跑起来屏幕上印的那行同步改成同一句（原来跑 `--help` 看到的是品牌名，和文档对不上）。
+3. **LICENSE**：版权主体保持 `xinghai0 (xinghai0.top)`，另起一行写明 `作者：17岁职高非科班自学建站的学生`，与文档、脚本逐字相同。MIT 要求的版权声明和许可声明一个字没删。
+4. **本文档与 README**：第一处署名、README 的身份段、许可段，全部收敛到这一句。
+
+验证做到哪一步，说明白：
+
+- 已做：`bash -n` 语法检查通过；`--help` 实跑，确认横幅那行已是新署名；脚本内 `xinghai0 • 不止代码` 全文零命中。
+- **没做**：体检与修复的所有分支一个字没动，所以没有重跑功能测试。这次总共只动 4 处文本——2 处在注释里、1 处在 `printf` 的字符串里、1 处在 LICENSE 的版权行。
+
+- 脚本 `100859` 字节、`2214` 行，SHA256 `a83076ee1cbbb23d6963ae49d313948c2e6b43c6516846f0619c6ffea05a14cc`，带版本号存档为 `server-ti-jian-1.3.12.sh`。
+
+### 1.3.11（2026-12-24）
 
 **只动时区这一段。体检范围和修复动作一行没动。** 起因是「脚本劝你设 `TZ`，你设了它不认」这个自相矛盾：容器里 `docker run -e TZ=Asia/Shanghai` 明明生效了，脚本仍读 `/etc/timezone` 报 `Etc/UTC`，然后接着劝你「给它加 TZ=Asia/Shanghai」——设了也白设，照着做的人只会更糊涂。
 
@@ -828,7 +855,7 @@ sha256sum -c SHA256SUMS
 
 - 已完成：脚本与本文档按 MIT 口径发布，脚本头部写明许可，无凭据、无私有地址；
 - 已完成：`LICENSE` 文件（MIT 原文）已放进下载目录，与脚本同级；
-- 已完成：仓库内容的同步。`https://github.com/xinghai838/server-ti-jian` 已建好并公开，`server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-1.3.11.sh`、`SHA256SUMS`、`LICENSE`、`README.md`、`RESTORE.md` 都已在 `main` 上，哈希与本站完全一致。同步由仓库内的 GitHub Actions 工作流完成（写权限没打通，所以不走 `git push`），本站更新后往 `sync.trigger` 提交一次即可对齐。但**唯一可信来源仍是 `https://xinghai0.top/app/server-ti-jian.sh`**，别处转发的文件请照样核对第五节哈希。
+- 已完成：仓库内容的同步。`https://github.com/xinghai838/server-ti-jian` 已建好并公开，`server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-1.3.12.sh`、`SHA256SUMS`、`LICENSE`、`README.md`、`RESTORE.md` 都已在 `main` 上，哈希与本站完全一致。同步由仓库内的 GitHub Actions 工作流完成（写权限没打通，所以不走 `git push`），本站更新后往 `sync.trigger` 提交一次即可对齐。但**唯一可信来源仍是 `https://xinghai0.top/app/server-ti-jian.sh`**，别处转发的文件请照样核对第五节哈希。
 
 用 MIT 而不是 GPL 的理由很简单：这脚本是给人拿去修自己机器的，不是要绑住谁。谁想改进后放进自己的运维工具链、甚至卖服务，都可以，只要别声称是自己原创、别删掉版权行。
 

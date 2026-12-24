@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  server-ti-jian · 服务器体检脚本
-#  作者：xinghai0 • 不止代码
-#  版本：1.3.11（只读体检 + 可修复）
+#  作者：17岁职高非科班自学建站的学生
+#  版本：1.3.12（只读体检 + 可修复）
 #
 #  【许可 · MIT 开源】
 #      这是个个人项目。最初只是自己修服务器时嫌一条条查太麻烦才写的，
@@ -74,7 +74,7 @@ fi
 
 set -uo pipefail
 
-SCRIPT_VERSION="1.3.11"
+SCRIPT_VERSION="1.3.12"
 FIX_MODE=0
 VERBOSE=0
 
@@ -86,8 +86,8 @@ for arg in "$@"; do
     --fix)     FIX_MODE=1 ;;
     --verbose) VERBOSE=1 ;;
     -h|--help)
+      printf '服务器体检脚本 v%s\n' "$SCRIPT_VERSION"
       cat <<'HELP'
-服务器体检脚本 v1.3.11
 
 用法：
   bash server-ti-jian.sh              只读体检（默认，安全）
@@ -288,7 +288,7 @@ HAS_SYSTEMD=0
 printf '%s\n' "================================================================"
 printf '%s\n' "              服 务 器 体 检 报 告"
 printf '%s\n' "              server-ti-jian v${SCRIPT_VERSION}"
-printf '%s\n' "              作者：xinghai0 • 不止代码"
+printf '%s\n' "              作者：17岁职高非科班自学建站的学生"
 printf '%s\n' "================================================================"
 printf '  检查时间：%s\n' "$(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || echo '查不到')"
 printf '  主  机  名：%s\n' "$(hostname 2>/dev/null || echo '查不到')"
