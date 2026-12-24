@@ -58,6 +58,38 @@
 
 ## 二、怎么用
 
+### 四步走：下载 → 看用法 → 体检 → 修复
+
+**一、下载**（修复模式必须先落盘，管道跑不了）
+
+本站能打开时：
+
+```bash
+curl -sSL https://xinghai0.top/app/server-ti-jian.sh -o server-ti-jian.sh
+curl -sSL https://xinghai0.top/app/SHA256SUMS -o SHA256SUMS
+```
+
+本站打不开时：
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.sh
+curl -fsSLO https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/SHA256SUMS
+```
+
+两组只跑一组，别都跑。下完核对（两套通用）：
+
+```bash
+grep '  server-ti-jian\.sh$' SHA256SUMS | sha256sum -c -
+```
+
+核对这条是拿官方清单比对，输出 `server-ti-jian.sh: OK` 就对上了，不用自己去比对第五节的哈希表。
+
+**二、看用法**：`-h` / `--help`，打印参数说明后退出。
+
+**三、体检**：不加参数就是只读体检，不改系统任何东西；加 `--verbose` 额外打印每条检查背后执行的原始输出。
+
+**四、修复**：`--fix`，只做防火墙、防爆破、装补丁三件事，必须落盘执行，不能管道。
+
 ### 方式一：只读体检（省事，可以直接管道执行）
 
 本站能打开时，二选一：
@@ -104,24 +136,6 @@ bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/mai
 ```
 
 会把你每条检查背后执行的命令和原始返回也打出来。
-
-### 四步走：下载 → 看用法 → 体检 → 修复
-
-**一、下载**（修复模式必须先落盘，管道跑不了）
-
-```bash
-curl -sSL https://xinghai0.top/app/server-ti-jian.sh -o server-ti-jian.sh
-curl -sSL https://xinghai0.top/app/SHA256SUMS -o SHA256SUMS
-grep '  server-ti-jian\.sh$' SHA256SUMS | sha256sum -c -
-```
-
-第三条是拿官方清单自动核对，输出 `server-ti-jian.sh: OK` 就对上了，不用自己去比对第五节的哈希表。
-
-**二、看用法**：`-h` / `--help`，打印参数说明后退出。
-
-**三、体检**：不加参数就是只读体检，不改系统任何东西；加 `--verbose` 额外打印每条检查背后执行的原始输出。
-
-**四、修复**：`--fix`，只做防火墙、防爆破、装补丁三件事，必须落盘执行，不能管道。
 
 ### 方式三：修复模式（必须落盘，不能管道）
 
