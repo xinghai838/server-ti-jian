@@ -168,6 +168,7 @@ sha256sum -c <(grep '  server-ti-jian\.sh$' SHA256SUMS)
 ```bash
 bash server-ti-jian.sh --help      # 看它到底查什么、改什么
 bash server-ti-jian.sh             # 只读体检
+bash server-ti-jian.sh --verbose   # 只读体检时连原始命令输出一起打印
 bash server-ti-jian.sh --fix       # 修复，每一项都要手动输 y 才动
 ```
 
