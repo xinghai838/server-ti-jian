@@ -1,0 +1,38 @@
+name: patch-readme-verbose
+
+on:
+  push:
+    paths:
+      - 'patch.trigger'
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Patch README
+        run: python3 .github/scripts/patch_readme.py
+
+      - name: Commit README
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md
+          if git diff --cached --quiet; then
+            echo 'no change'
+          else
+            git commit -m 'docs: README 用法补 --verbose 一行'
+            git push
+          fi
+
+      - name: Cleanup one-shot files
+        run: |
+          git pull --rebase origin main || true
+          git rm -f .github/workflows/patch-readme-verbose.yml .github/scripts/patch_readme.py patch.trigger || true
+          git commit -m 'chore: remove one-shot readme patch workflow' || true
+          git push || true
