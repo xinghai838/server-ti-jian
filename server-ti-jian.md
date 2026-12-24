@@ -1,6 +1,6 @@
 # 服务器体检脚本 server-ti-jian.sh
 
-作者：17岁职高非科班自学建站的学生
+作者：xinghai0 • 不止代码
 
 许可：**MIT 开源** —— 个人项目，本来只是自己用着方便才写的，顺手放出来。可下载、可修改、可再分发、可商用，保留版权声明即可。作者是学生，代码由 AI 辅助写成，可能有 bug，也不承诺长期维护；完整条款见同目录 [LICENSE](LICENSE) 与文末「开源许可」。
 
@@ -104,6 +104,24 @@ bash <(curl -sSL https://raw.githubusercontent.com/xinghai838/server-ti-jian/mai
 ```
 
 会把你每条检查背后执行的命令和原始返回也打出来。
+
+### 四步走：下载 → 看用法 → 体检 → 修复
+
+**一、下载**（修复模式必须先落盘，管道跑不了）
+
+```bash
+curl -sSL https://xinghai0.top/app/server-ti-jian.sh -o server-ti-jian.sh
+curl -sSL https://xinghai0.top/app/SHA256SUMS -o SHA256SUMS
+grep '  server-ti-jian\.sh$' SHA256SUMS | sha256sum -c -
+```
+
+第三条是拿官方清单自动核对，输出 `server-ti-jian.sh: OK` 就对上了，不用自己去比对第五节的哈希表。
+
+**二、看用法**：`-h` / `--help`，打印参数说明后退出。
+
+**三、体检**：不加参数就是只读体检，不改系统任何东西；加 `--verbose` 额外打印每条检查背后执行的原始输出。
+
+**四、修复**：`--fix`，只做防火墙、防爆破、装补丁三件事，必须落盘执行，不能管道。
 
 ### 方式三：修复模式（必须落盘，不能管道）
 
