@@ -159,9 +159,9 @@ sha256sum -c <(grep '  server-ti-jian\.sh$' SHA256SUMS)
 
 ## 当前版本
 
-- 版本：`1.3.11`（2026-12-24）
-- 大小：`100796` 字节、`2214` 行
-- SHA256：`8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e`
+- 版本：`1.3.12`（2026-12-24）
+- 大小：`100859` 字节、`2214` 行
+- SHA256：`a83076ee1cbbb23d6963ae49d313948c2e6b43c6516846f0619c6ffea05a14cc`
 
 ## 用法
 
@@ -186,4 +186,4 @@ bash server-ti-jian.sh --fix       # 修复，每一项都要手动输 y 才动
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。版权归 `xinghai0 (xinghai0.top · 不止代码)`。
+MIT，见 [LICENSE](LICENSE)。版权归 `xinghai0 (xinghai0.top)`；作者：17岁职高非科班自学建站的学生。
