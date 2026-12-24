@@ -1,5 +1,5 @@
 # sync report
-time: 2026-12-24T04:17:15Z
+time: 2026-12-24T04:57:03Z
 version: 1.3.12
 consistency: pass
 
@@ -10,7 +10,7 @@ server-ti-jian-1.3.10.sh | 96762 bytes | 39a2d61b68e97eca0f7da8f6955651d0d02ce1e
 server-ti-jian-1.3.11.sh | 100796 bytes | 8521188f340c826d5a6b9085de276a73cbb59a9ee20f0927f7f73597895bf17e
 server-ti-jian-1.3.12.sh | 100859 bytes | a83076ee1cbbb23d6963ae49d313948c2e6b43c6516846f0619c6ffea05a14cc
 server-ti-jian-1.3.9.sh | 95382 bytes | 18093b4eac44c81315112a9bb7c9fa5d8002594c5ce8cceaafbe65aac0e954d4
-server-ti-jian.md | 78078 bytes | e65a9f9dd042002482bd482ad248daf14f2894a358ed8e677bf5c1dc0a8ba86b
+server-ti-jian.md | 78759 bytes | e85f7ff442d22621bab70fd058e2b92e686c0fc54257839a0f75c148adb7615b
 server-ti-jian.sh | 100859 bytes | a83076ee1cbbb23d6963ae49d313948c2e6b43c6516846f0619c6ffea05a14cc
 
 ## SHA256SUMS content
