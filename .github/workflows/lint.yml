@@ -1,0 +1,30 @@
+name: lint
+
+on:
+  push:
+    paths:
+      - '*.sh'
+      - '.github/workflows/lint.yml'
+  pull_request:
+    paths:
+      - '*.sh'
+      - '.github/workflows/lint.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: bash -n + shellcheck
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 语法检查（bash -n）
+        run: bash -n server-ti-jian.sh
+
+      - name: shellcheck（先只告警，不拦构建）
+        continue-on-error: true
+        run: shellcheck -S warning -f gcc server-ti-jian.sh
