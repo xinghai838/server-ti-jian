@@ -62,9 +62,17 @@ jobs:
             if [ -s "$sec" ]; then
               printf '%s\n' "## 本版改了什么" ""
               cat "$sec"
-              printf '\n%s\n\n' "以上摘自文档第八节，完整逐版记录：https://xinghai0.top/app/server-ti-jian.md"
+              printf '\n%s\n%s\n%s\n%s\n\n' \
+                "以上摘自文档第八节，完整逐版记录：" \
+                "- 主源：https://xinghai0.top/app/server-ti-jian.md" \
+                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
+                "主源打不开就用上面镜像那条"
             else
-              printf '%s\n\n' "本版改动详见文档第八节：https://xinghai0.top/app/server-ti-jian.md"
+              printf '%s\n%s\n%s\n%s\n\n' \
+                "本版改动详见文档第八节：" \
+                "- 主源：https://xinghai0.top/app/server-ti-jian.md" \
+                "- 镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md" \
+                "主源打不开就用上面镜像那条"
             fi
             printf '%s\n' "---" ""
             if [ "$legacy" = "1" ]; then
