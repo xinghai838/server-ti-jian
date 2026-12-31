@@ -156,7 +156,7 @@ jobs:
           exit $rc
 
       - name: Commit and push
-        if: always()
+        if: success()
         run: |
           set -uo pipefail
           git config user.name "github-actions[bot]"
