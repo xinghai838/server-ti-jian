@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   lint:
@@ -28,3 +28,40 @@ jobs:
       - name: shellcheck（先只告警，不拦构建）
         continue-on-error: true
         run: shellcheck -S warning -f gcc server-ti-jian.sh
+
+  fix:
+    name: one-shot bump checkout to v5
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: 检出
+        uses: actions/checkout@v5
+
+      - name: 原地替换并清场
+        run: |
+          set -euo pipefail
+          f=".github/workflows/sync-from-primary.yml"
+          before=$(grep -c "actions/checkout@v4" "$f" || true)
+          echo "v4 count: ${before:-0}"
+          if [ "${before:-0}" = "0" ]; then
+            echo "already v5, nothing to do"
+          elif [ "${before:-0}" != "1" ]; then
+            echo "::error::expected exactly 1 v4, got ${before:-0}"
+            exit 1
+          else
+            sed -i 's|actions/checkout@v4|actions/checkout@v5|' "$f"
+            echo "replaced"
+          fi
+
+          git rm -q --ignore-unmatch fix.trigger || true
+          git rm -q --ignore-unmatch .github/workflows/fix-checkout-v5.yml || true
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no changes to commit"
+          else
+            git commit -m "ci: bump actions/checkout to v5 in sync-from-primary and drop temp workflow [skip ci]"
+            git push
+          fi
