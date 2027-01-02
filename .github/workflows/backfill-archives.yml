@@ -1,0 +1,103 @@
+name: backfill-archives
+
+# 用途：把 SHA256SUMS 里列了、但仓库里缺的历史版本存档从主站补齐。
+# 只允许手动触发（workflow_dispatch），不跟随 push、不排期。
+# 规则：逐个下载后与清单比对 sha256，全部一致才提交；有一个不符就整体失败。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backfill-archives
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: 补齐缺失的版本存档
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检出
+        uses: actions/checkout@v5
+
+      - name: 下载并逐个校验
+        run: |
+          set -uo pipefail
+          BASE="https://xinghai0.top/app"
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+          if [ ! -f SHA256SUMS ]; then
+            echo "::error::仓库里没有 SHA256SUMS，中止"
+            exit 1
+          fi
+
+          fail=""
+          added=0
+          listed=0
+
+          while read -r want name; do
+            [ -z "${name:-}" ] && continue
+            case "$name" in
+              server-ti-jian-*.sh) ;;
+              *) continue ;;
+            esac
+            listed=$((listed+1))
+            if [ -f "$name" ]; then
+              echo "SKIP  $name 已在仓库"
+              continue
+            fi
+            printf 'FETCH %s ... ' "$name"
+            if ! curl -fsSL --retry 3 --retry-delay 3 --max-time 240 \
+                 -A "$UA" -H "Cache-Control: no-cache" -H "Pragma: no-cache" \
+                 -o "$name.tmp" "$BASE/$name?v=$(date +%s%N)${RANDOM}"; then
+              echo "下载失败"
+              echo "::error::$name 下载失败"
+              rm -f "$name.tmp"
+              fail="$fail $name(download-failed)"
+              continue
+            fi
+            real=$(sha256sum "$name.tmp" | awk '{print $1}')
+            if [ "$real" != "$want" ]; then
+              echo "哈希不符"
+              echo "::error::$name 哈希不符：清单 $want，实际 $real"
+              rm -f "$name.tmp"
+              fail="$fail $name(hash-mismatch)"
+              continue
+            fi
+            mv -f "$name.tmp" "$name"
+            echo "OK sha=$real"
+            added=$((added+1))
+          done < SHA256SUMS
+
+          echo "清单内存档条数: $listed"
+          echo "本次新增: $added"
+
+          if [ -n "$fail" ]; then
+            echo "::error::校验未通过，整体不提交：$fail"
+            exit 1
+          fi
+
+      - name: 提交前全量自检
+        run: |
+          set -euo pipefail
+          echo "===== 仓库现有存档 ====="
+          ls -1 server-ti-jian-*.sh | sort -V | nl
+          echo
+          echo "===== sha256sum -c SHA256SUMS ====="
+          sha256sum -c SHA256SUMS
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f ./*.tmp
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有变更可提交"
+          else
+            git commit -m "chore: backfill missing version archives from primary [skip ci]"
+            git push
+          fi
