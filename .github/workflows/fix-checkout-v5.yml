@@ -1,0 +1,62 @@
+name: fix-checkout-v5
+
+# 一次性工作流：把 sync-from-primary.yml 里的 actions/checkout@v4 原地换为 v5。
+# 大文件由 Actions 在仓库内直接 sed 修改，不经外部搬运。
+# 只由 fix.trigger 变更触发，跑完自行删除触发文件；随后本文件也会被移除。
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'fix.trigger'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fix-checkout-v5
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检出
+        uses: actions/checkout@v5
+
+      - name: 原地替换并提交
+        run: |
+          set -euo pipefail
+          f=".github/workflows/sync-from-primary.yml"
+
+          echo "===== 改前 ====="
+          grep -n "actions/checkout@" "$f" || true
+          before=$(grep -c "actions/checkout@v4" "$f" || true)
+          echo "v4 出现次数: ${before:-0}"
+          if [ "${before:-0}" != "1" ]; then
+            echo "::error::预期 v4 恰好 1 处，实际 ${before:-0} 处，不动手"
+            exit 1
+          fi
+
+          sed -i 's|actions/checkout@v4|actions/checkout@v5|' "$f"
+
+          echo "===== 改后 ====="
+          grep -n "actions/checkout@" "$f" || true
+          rest=$(grep -c "actions/checkout@v4" "$f" || true)
+          if [ "${rest:-0}" != "0" ]; then
+            echo "::error::替损后仍有 v4，中止"
+            exit 1
+          fi
+
+          rm -f fix.trigger
+          echo "已删除 fix.trigger，避免重复触发"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有变更可提交"
+          else
+            git commit -m "ci: bump actions/checkout to v5 in sync-from-primary [skip ci]"
+            git push
+          fi
