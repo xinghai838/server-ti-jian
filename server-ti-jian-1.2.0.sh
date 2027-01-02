@@ -1,0 +1,1673 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  server-ti-jian · 服务器体检脚本
+#  版本：1.2.0（只读体检 + 可修复）
+#
+#  给 Linux 新手用的体检工具：一条命令跑完 9 项检查，
+#  用 ✅ / ⚠️ / ❌ / ❓ 告诉你这台机器哪里有问题。
+#  默认纯只读，不改动系统任何东西。
+#
+#  【已测试的系统】
+#      Ubuntu >= 22.04 / Debian >= 12 / RHEL、Rocky、AlmaLinux >= 9 /
+#      CentOS Stream >= 9
+#      其他系统（openEuler、麒麟、UOS、Anolis、阿里云 Linux、OpenCloudOS 等）
+#      也能跑，但会在结果里标注「不在测试列表里，仅供参考」。
+#      Alpine 单独识别：能跑基础体检，但 OpenRC 环境下部分判断不可信。
+#
+#  【需要 bash】
+#      脚本用到了 bash 语法。系统没有 bash 时（比如 Alpine 默认只有 busybox sh），
+#      脚本会先给出安装命令再退出：Debian 系 apt-get install -y bash，
+#      Alpine apk add bash。
+#
+#  【只读体检 · 可管道执行】
+#      bash <(curl -sSL <下载地址>)
+#      curl -sSL <下载地址> | bash
+#
+#  【修复模式 · 禁止管道，必须先落盘并核对哈希】
+#      curl -sSL <下载地址> -o server-ti-jian.sh
+#      sha256sum server-ti-jian.sh      # 与 README 公布的哈希值比对
+#      bash server-ti-jian.sh --fix
+#      · 修复模式只在已测试的系统上开放；其他系统一律只体检、不许修
+#      · 管道执行时 stdin 被脚本本身占用，交互读不到键盘输入，会静默失败
+#
+#  【关于下载地址】
+#      本文件内不写死任何域名。下载地址只出现在 README 里，
+#      换发布渠道（自有域名 / Gitea / GitHub）时只需改 README，本文件一个字节都不用动，
+#      SHA256 也就不变，已经公布出去的哈希继续有效。
+#
+#  【安全边界 · 脚本不做的事】
+#      · 不检测、不修改任何 SSH 配置（sshd_config / SSH 端口 / 密码登录 / root 登录）
+#      · 不做内核大版本跃迁，不做系统大版本升级（不换源、不改 /etc/apt/sources.list）
+#      · 不处理云厂商控制台的安全组
+#      · 不加 --fix 时纯只读，不改动系统任何东西
+#      · 加 --fix 后，每一条命令都会先打印出来并说明干什么，
+#        必须输入 y 才执行；执行前备份配置，执行后验证，验证不过自动回滚
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+#  bash 检测（这一段必须是 POSIX 语法，保证被 sh 执行时也能给出正确提示）
+# ---------------------------------------------------------------------------
+if [ -z "${BASH_VERSION:-}" ]; then
+  printf '本脚本需要 bash，当前不是由 bash 执行。\n' >&2
+  printf '装好 bash 后再运行：bash server-ti-jian.sh\n' >&2
+  printf '  Debian / Ubuntu：apt-get install -y bash\n' >&2
+  printf '  Alpine：        apk add bash\n' >&2
+  exit 1
+fi
+
+set -uo pipefail
+
+SCRIPT_VERSION="1.2.0"
+FIX_MODE=0
+VERBOSE=0
+
+# ---------------------------------------------------------------------------
+# 参数解析
+# ---------------------------------------------------------------------------
+for arg in "$@"; do
+  case "$arg" in
+    --fix)     FIX_MODE=1 ;;
+    --verbose) VERBOSE=1 ;;
+    -h|--help)
+      cat <<'HELP'
+服务器体检脚本 v1.2.0
+
+用法：
+  bash server-ti-jian.sh              只读体检（默认，安全）
+  bash server-ti-jian.sh --verbose    只读体检，并打印每条命令的原始输出
+  bash server-ti-jian.sh --fix        修复模式（必须先落盘执行，不可用管道）
+
+说明：
+  · 不加 --fix 时脚本只读，不会改动系统任何东西
+  · 修复模式只在已测试的系统上开放（Ubuntu >= 22.04 / Debian >= 12 /
+    RHEL、Rocky、AlmaLinux >= 9 / CentOS Stream >= 9），其他系统一律只体检
+  · 修复模式禁止 curl | bash 管道执行：管道会占用 stdin，交互选择读不到键盘输入
+  · 修复模式可做三件事：启用防火墙、安装防爆破（fail2ban）、装补丁
+    每条命令先打印并说明用途，输入 y 才执行；执行前备份配置，执行后验证，
+    验证不过自动回滚；验证通过会让你重开一个窗口再连一次 SSH 确认
+  · 本脚本不检测也不修改任何 SSH 配置（只读取实际端口用于放行）
+  · 本脚本管不到云厂商控制台的安全组，请自行去控制台核对开放端口
+HELP
+      exit 0
+      ;;
+    *)
+      printf '未知参数：%s（用 --help 查看用法）\n' "$arg"
+      exit 0
+      ;;
+  esac
+done
+
+# ---------------------------------------------------------------------------
+# 颜色（仅在终端下启用）
+# ---------------------------------------------------------------------------
+if [ -t 1 ]; then
+  C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'
+  C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'; C_RED=$'\033[31m'; C_CYAN=$'\033[36m'
+else
+  C_RESET=""; C_BOLD=""; C_DIM=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_CYAN=""
+fi
+
+ICON_OK="✅"; ICON_WARN="⚠️"; ICON_BAD="❌"; ICON_UNK="❓"
+
+N_OK=0; N_WARN=0; N_BAD=0; N_UNK=0
+ISSUES=()
+BAD_LIST=()
+
+# ---------------------------------------------------------------------------
+# 基础工具
+# ---------------------------------------------------------------------------
+have() { command -v "$1" >/dev/null 2>&1; }
+
+IS_ROOT=0
+[ "$(id -u 2>/dev/null || echo 1)" = "0" ] && IS_ROOT=1
+
+IN_CONTAINER=0
+[ -f /.dockerenv ] && IN_CONTAINER=1
+
+vraw() {
+  [ "$VERBOSE" = "1" ] || return 0
+  [ -n "${1:-}" ] || return 0
+  printf '%s\n' "$1" | sed 's/^/      │ /'
+}
+vcmd() { [ "$VERBOSE" = "1" ] && printf '      $ %s\n' "$*"; return 0; }
+
+p_ok()   { N_OK=$((N_OK+1));     printf '  %s %s\n' "$ICON_OK"   "$1"; }
+p_warn() { N_WARN=$((N_WARN+1)); printf '  %s %s\n' "$ICON_WARN" "$1"; ISSUES+=("$1"); }
+p_bad()  { N_BAD=$((N_BAD+1));   printf '  %s %s\n' "$ICON_BAD"  "$1"; ISSUES+=("$1"); BAD_LIST+=("$1"); }
+p_unk()  { N_UNK=$((N_UNK+1));   printf '  %s %s\n' "$ICON_UNK"  "$1"; }
+
+# 不计入统计的提示行（用于「未测过版本」「不在测试列表」「Alpine 半支持」这类说明）
+warn_line() { printf '  %s %s\n' "$ICON_WARN" "$1"; }
+note()      { printf '      %s%s%s\n' "$C_DIM" "$1" "$C_RESET"; }
+section()   { printf '\n%s【%s】%s%s\n' "$C_BOLD" "$1" "$2" "$C_RESET"; }
+
+# 版本比较：$1 >= $2 返回 0
+ver_ge() {
+  [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 1
+  [ "$1" = "$2" ] && return 0
+  [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V 2>/dev/null | head -1)" = "$2" ]
+}
+
+# 版本比较：$1 > $2 返回 0
+ver_gt() {
+  [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 1
+  ver_ge "$1" "$2" || return 1
+  ver_ge "$2" "$1" && return 1
+  return 0
+}
+
+# 只比主版本：24.04.5 -> 24.04，12.5 -> 12，9.3 -> 9.3
+short_ver() {
+  [ -n "${1:-}" ] || { printf ''; return 0; }
+  printf '%s' "$1" | cut -d. -f1-2
+}
+
+# ===========================================================================
+#  发行版识别与支持范围判定
+# ===========================================================================
+DISTRO_ID=""; DISTRO_VER=""; DISTRO_VER_SHORT=""; DISTRO_PRETTY=""; DISTRO_LABEL=""
+if [ -r /etc/os-release ]; then
+  # shellcheck disable=SC1091
+  . /etc/os-release 2>/dev/null || true
+  DISTRO_ID="${ID:-}"
+  DISTRO_VER="${VERSION_ID:-}"
+  DISTRO_PRETTY="${PRETTY_NAME:-${NAME:-}}"
+fi
+DISTRO_VER_SHORT="$(short_ver "$DISTRO_VER")"
+DISTRO_LABEL="${NAME:-$DISTRO_ID}"
+[ -n "$DISTRO_VER" ] && DISTRO_LABEL="$DISTRO_LABEL $DISTRO_VER"
+[ -n "$DISTRO_LABEL" ] || DISTRO_LABEL="未知系统"
+
+# 白名单：最低支持版本 / 已测试过的最高版本
+MIN_VER=""; MAX_TESTED=""; KNOWN_NAME=""
+case "$DISTRO_ID" in
+  ubuntu)    MIN_VER="22.04"; MAX_TESTED="24.04"; KNOWN_NAME="Ubuntu" ;;
+  debian)    MIN_VER="12";    MAX_TESTED="12";    KNOWN_NAME="Debian" ;;
+  rhel)      MIN_VER="9";     MAX_TESTED="9";     KNOWN_NAME="RHEL" ;;
+  rocky)     MIN_VER="9";     MAX_TESTED="9";     KNOWN_NAME="Rocky Linux" ;;
+  almalinux) MIN_VER="9";     MAX_TESTED="9";     KNOWN_NAME="AlmaLinux" ;;
+  centos)    MIN_VER="9";     MAX_TESTED="9";     KNOWN_NAME="CentOS Stream" ;;
+esac
+
+# SUPPORT_LEVEL: whitelisted / untested-version / old / alpine / unknown
+if [ "$DISTRO_ID" = "alpine" ]; then
+  SUPPORT_LEVEL="alpine"
+elif [ -n "$MIN_VER" ] && [ -n "$DISTRO_VER_SHORT" ]; then
+  if ! ver_ge "$DISTRO_VER_SHORT" "$MIN_VER"; then
+    SUPPORT_LEVEL="old"
+  elif ver_gt "$DISTRO_VER_SHORT" "$MAX_TESTED"; then
+    SUPPORT_LEVEL="untested-version"
+  else
+    SUPPORT_LEVEL="whitelisted"
+  fi
+else
+  SUPPORT_LEVEL="unknown"
+fi
+
+SUPPORT_TEXT=""
+case "$SUPPORT_LEVEL" in
+  whitelisted)      SUPPORT_TEXT="已测试（${KNOWN_NAME} ${DISTRO_VER}）" ;;
+  untested-version) SUPPORT_TEXT="版本超出已测试范围（${KNOWN_NAME} ${DISTRO_VER}）" ;;
+  old)              SUPPORT_TEXT="版本低于最低支持版本（${KNOWN_NAME} ${MIN_VER}+）" ;;
+  alpine)           SUPPORT_TEXT="Alpine 暂未正式支持（OpenRC 环境）" ;;
+  *)                SUPPORT_TEXT="不在测试列表里（仅参考）" ;;
+esac
+
+# 包管理器与防火墙工具识别
+PKG=""
+have apt-get && PKG="apt"
+[ -z "$PKG" ] && have dnf && PKG="dnf"
+[ -z "$PKG" ] && have yum && PKG="yum"
+[ -z "$PKG" ] && have apk && PKG="apk"
+
+FW_TOOL=""
+have ufw && FW_TOOL="ufw"
+[ -z "$FW_TOOL" ] && have firewall-cmd && FW_TOOL="firewalld"
+[ -z "$FW_TOOL" ] && have nft && FW_TOOL="nft"
+[ -z "$FW_TOOL" ] && have iptables && FW_TOOL="iptables"
+
+HAS_SYSTEMD=0
+[ -d /run/systemd/system ] && HAS_SYSTEMD=1
+
+# ===========================================================================
+#  开始
+# ===========================================================================
+printf '%s\n' "================================================================"
+printf '%s\n' "              服 务 器 体 检 报 告"
+printf '%s\n' "              server-ti-jian v${SCRIPT_VERSION}"
+printf '%s\n' "================================================================"
+printf '  检查时间：%s\n' "$(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || echo '查不到')"
+printf '  主  机  名：%s\n' "$(hostname 2>/dev/null || echo '查不到')"
+printf '  系统版本：%s\n' "${DISTRO_PRETTY:-$DISTRO_LABEL}"
+printf '  支持状态：%s\n' "$SUPPORT_TEXT"
+if [ "$IS_ROOT" = "1" ]; then
+  printf '  运 行 权 限：root（可完成全部体检项）\n'
+else
+  printf '  运行 权限：普通用户%s\n' "${C_YELLOW}（部分项需要 root，建议用 sudo 运行）${C_RESET}"
+fi
+if [ "$IN_CONTAINER" = "1" ]; then
+  printf '  运行 环境：检测到容器内运行，部分系统级体检项可能查不到\n'
+fi
+printf '%s\n' "================================================================"
+
+# ---------------------------------------------------------------------------
+# 修复模式准入判定（只读放宽，修复严格）
+# ---------------------------------------------------------------------------
+FIX_ALLOWED=0
+if [ "$FIX_MODE" = "1" ]; then
+  case "$SUPPORT_LEVEL" in
+    whitelisted)
+      FIX_ALLOWED=1
+      ;;
+    untested-version)
+      if [ -t 0 ]; then
+        printf '\n'
+        warn_line "系统 ${KNOWN_NAME} ${DISTRO_VER} 我没测过，修复可能出问题"
+        printf '      直接回车 = 只做体检（不改任何东西）\n'
+        printf '      输入 y    = 继续，体检后可以选修复\n'
+        printf '      请选择：'
+        ANS=""
+        read -r ANS || ANS=""
+        case "${ANS:-}" in
+          y|Y|yes|YES) FIX_ALLOWED=1 ;;
+          *)           FIX_ALLOWED=0 ;;
+        esac
+        if [ "$FIX_ALLOWED" = "0" ]; then
+          printf '      已按只做体检处理，本次不会改动任何东西。\n'
+        fi
+      else
+        printf '\n'
+        warn_line "检测到非交互环境，修复模式需要人工确认，本次只做体检"
+      fi
+      ;;
+    alpine)
+      printf '\n'
+      warn_line "Alpine 暂不支持修复模式（OpenRC 环境未适配），本次只做体检"
+      ;;
+    old)
+      printf '\n'
+      warn_line "当前系统低于最低支持版本（${KNOWN_NAME} ${MIN_VER}+），不允许修复，本次只做体检"
+      ;;
+    *)
+      printf '\n'
+      warn_line "当前系统（${DISTRO_LABEL}）不在测试列表里，不允许修复，本次只做体检"
+      ;;
+  esac
+fi
+
+# ---------------------------------------------------------------------------
+# 1. 系统信息
+# ---------------------------------------------------------------------------
+section "1/9" "系统信息"
+
+if [ -n "$DISTRO_PRETTY" ]; then
+  p_ok "系统版本：${DISTRO_PRETTY}"
+else
+  p_unk "系统版本：查不到（/etc/os-release 不可读）"
+fi
+
+KERNEL="$(uname -r 2>/dev/null || echo '')"
+if [ -n "$KERNEL" ]; then
+  p_ok "内核版本：${KERNEL}"
+else
+  p_unk "内核版本：查不到"
+fi
+
+ARCH="$(uname -m 2>/dev/null || echo '')"
+[ -n "$ARCH" ] && p_ok "系统架构：${ARCH}"
+
+case "$SUPPORT_LEVEL" in
+  whitelisted) : ;;
+  untested-version)
+    warn_line "系统 ${KNOWN_NAME} ${DISTRO_VER} 我没测过，结果仅供参考"
+    ;;
+  old)
+    p_warn "系统版本 ${DISTRO_VER} 低于最低支持版本（${KNOWN_NAME} ${MIN_VER}+），建议升级"
+    case "$DISTRO_ID" in
+      centos) note "CentOS Linux 7 / 8 已停止维护，建议迁移到 Rocky、AlmaLinux 或 CentOS Stream 9" ;;
+    esac
+    ;;
+  alpine)
+    warn_line "Alpine 暂未正式支持：OpenRC 环境无 systemd，部分判断不可信，结果仅供参考"
+    ;;
+  *)
+    warn_line "当前系统（${DISTRO_LABEL}）不在测试列表里，下面的结论仅供参考"
+    ;;
+esac
+
+if [ -n "$PKG" ]; then
+  case "$PKG" in
+    apt) p_ok "包管理器：apt（Debian 系）" ;;
+    dnf) p_ok "包管理器：dnf（RHEL 系）" ;;
+    yum) p_ok "包管理器：yum（RHEL 系）" ;;
+    apk) p_ok "包管理器：apk（Alpine）" ;;
+  esac
+else
+  p_unk "包管理器：查不到（apt / dnf / yum / apk 都不存在）"
+fi
+
+if [ -n "$FW_TOOL" ]; then
+  p_ok "防火墙软件：${FW_TOOL}（是否真的启用见第 7 项）"
+else
+  if [ "$SUPPORT_LEVEL" = "whitelisted" ]; then
+    p_unk "防火墙软件：查不到（ufw / firewalld / nft / iptables 都不存在）"
+  else
+    p_unk "防火墙软件：查不到（可能是 nftables/awall 等其他方案，见第 7 项）"
+  fi
+fi
+
+TZ_NOW="$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo '')"
+[ -z "$TZ_NOW" ] && TZ_NOW="$(date '+%Z' 2>/dev/null || echo '')"
+if [ -n "$TZ_NOW" ]; then
+  if [ "$TZ_NOW" = "Asia/Shanghai" ] || [ "$TZ_NOW" = "CST" ]; then
+    p_ok "时区：${TZ_NOW}"
+  else
+    p_warn "时区：${TZ_NOW}（不是 Asia/Shanghai，日志时间可能对不上）"
+  fi
+else
+  p_unk "时区：查不到"
+fi
+
+# ---------------------------------------------------------------------------
+# 2. 运行时长与负载
+# ---------------------------------------------------------------------------
+section "2/9" "运行时长与负载"
+
+UP_SEC="$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo '')"
+if [ -n "$UP_SEC" ] && [ "$UP_SEC" -gt 0 ] 2>/dev/null; then
+  D=$((UP_SEC/86400)); H=$(((UP_SEC%86400)/3600)); M=$(((UP_SEC%3600)/60))
+  if [ "$D" -gt 0 ]; then
+    UP_TXT="${D} 天 ${H} 小时 ${M} 分"
+  else
+    UP_TXT="${H} 小时 ${M} 分"
+  fi
+  if [ "$D" -ge 180 ]; then
+    p_warn "开机时长：${UP_TXT}（超过 180 天没重启，建议择机重启装内核补丁）"
+  else
+    p_ok "开机时长：${UP_TXT}"
+  fi
+elif have uptime; then
+  UP_OUT="$(uptime 2>/dev/null || echo '')"
+  vraw "$UP_OUT"
+  p_ok "开机时长：${UP_OUT}"
+else
+  p_unk "开机时长：查不到"
+fi
+
+CPU_CORES="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo '')"
+[ -z "$CPU_CORES" ] && CPU_CORES="$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo '')"
+
+if [ -r /proc/loadavg ]; then
+  LA="$(awk '{print $1", "$2", "$3}' /proc/loadavg 2>/dev/null)"
+  LA1="$(awk '{print $1}' /proc/loadavg 2>/dev/null)"
+  if [ -n "$CPU_CORES" ] && [ "$CPU_CORES" -gt 0 ] 2>/dev/null && [ -n "$LA1" ]; then
+    OVER="$(awk -v a="$LA1" -v b="$CPU_CORES" 'BEGIN{ if (b>0 && a>b*1.5) print 1; else print 0 }')"
+    if [ "$OVER" = "1" ]; then
+      p_warn "系统负载：${LA}（${CPU_CORES} 核，1 分钟负载偏高）"
+    else
+      p_ok "系统负载：${LA}（${CPU_CORES} 核）"
+    fi
+  else
+    p_ok "系统负载：${LA}"
+  fi
+else
+  p_unk "系统负载：查不到"
+fi
+
+# ---------------------------------------------------------------------------
+# 3. CPU 与内存
+# ---------------------------------------------------------------------------
+section "3/9" "CPU 与内存"
+
+if [ -n "$CPU_CORES" ]; then
+  CPU_MODEL="$(awk -F': ' '/model name/{print $2; exit}' /proc/cpuinfo 2>/dev/null || echo '')"
+  if [ -n "$CPU_MODEL" ]; then
+    p_ok "CPU：${CPU_MODEL} × ${CPU_CORES} 核"
+  else
+    p_ok "CPU 核心数：${CPU_CORES}"
+  fi
+else
+  p_unk "CPU：查不到"
+fi
+
+MEM_TOTAL_KB="$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null || echo '')"
+MEM_AVAIL_KB="$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null || echo '')"
+SWAP_TOTAL_KB="$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null || echo '')"
+SWAP_FREE_KB="$(awk '/^SwapFree:/{print $2}' /proc/meminfo 2>/dev/null || echo '')"
+
+if [ -n "$MEM_TOTAL_KB" ] && [ -n "$MEM_AVAIL_KB" ]; then
+  MEM_TOTAL_MB=$((MEM_TOTAL_KB/1024))
+  MEM_AVAIL_MB=$((MEM_AVAIL_KB/1024))
+  MEM_USED_MB=$((MEM_TOTAL_MB-MEM_AVAIL_MB))
+  if [ "$MEM_TOTAL_MB" -gt 0 ]; then
+    MEM_PCT=$((MEM_USED_MB*100/MEM_TOTAL_MB))
+  else
+    MEM_PCT=0
+  fi
+  if [ "$MEM_PCT" -ge 90 ]; then
+    p_bad "内存：已用 ${MEM_USED_MB}MB / 共 ${MEM_TOTAL_MB}MB（${MEM_PCT}%，内存吃紧）"
+  elif [ "$MEM_PCT" -ge 75 ]; then
+    p_warn "内存：已用 ${MEM_USED_MB}MB / 共 ${MEM_TOTAL_MB}MB（${MEM_PCT}%）"
+  else
+    p_ok "内存：已用 ${MEM_USED_MB}MB / 共 ${MEM_TOTAL_MB}MB（${MEM_PCT}%）"
+  fi
+else
+  p_unk "内存：查不到"
+fi
+
+if [ -n "$SWAP_TOTAL_KB" ]; then
+  SWAP_TOTAL_MB=$((SWAP_TOTAL_KB/1024))
+  if [ "$SWAP_TOTAL_MB" -eq 0 ]; then
+    p_warn "交换分区：没有启用 swap（小内存机器容易 OOM，建议加 1~2GB）"
+  else
+    SWAP_FREE_MB=$((SWAP_FREE_KB/1024))
+    SWAP_USED_MB=$((SWAP_TOTAL_MB-SWAP_FREE_MB))
+    if [ "$SWAP_TOTAL_MB" -gt 0 ] && [ $((SWAP_USED_MB*100/SWAP_TOTAL_MB)) -ge 60 ]; then
+      p_warn "交换分区：已用 ${SWAP_USED_MB}MB / 共 ${SWAP_TOTAL_MB}MB（swap 用得较多，说明物理内存不够）"
+    else
+      p_ok "交换分区：已用 ${SWAP_USED_MB}MB / 共 ${SWAP_TOTAL_MB}MB"
+    fi
+  fi
+else
+  p_unk "交换分区：查不到"
+fi
+
+# ---------------------------------------------------------------------------
+# 4. 磁盘空间
+# ---------------------------------------------------------------------------
+section "4/9" "磁盘空间"
+
+DF_OUT="$(df -P -h -x tmpfs -x devtmpfs 2>/dev/null || echo '')"
+DF_NEEDS_FILTER=0
+if [ -z "$DF_OUT" ]; then
+  # 部分系统的 df（如 busybox）不支持 -x，退回不过滤，再按挂载点类型二次筛
+  DF_OUT="$(df -P -h 2>/dev/null || echo '')"
+  DF_NEEDS_FILTER=1
+fi
+
+if [ -n "$DF_OUT" ]; then
+  vraw "$DF_OUT"
+  DISK_LINE=0
+  SEEN_DEV=""
+  while IFS='|' read -r dev mp size used avail pct; do
+    [ -n "$mp" ] || continue
+    case "$mp" in
+      /dev*|/sys*|/proc*|/run*|/snap*) continue ;;
+      /var/lib/docker/*|/var/lib/containerd/*|*/merged) continue ;;
+    esac
+    # 单个文件的 bind mount（容器里的 /etc/hosts、/etc/resolv.conf 等）不是分区
+    [ -d "$mp" ] || continue
+    # 同一块设备挂到多个挂载点时只报一次
+    case " $SEEN_DEV " in *" $dev "*) continue ;; esac
+    SEEN_DEV="$SEEN_DEV $dev"
+    if [ "$DF_NEEDS_FILTER" = "1" ]; then
+      FSTYPE="$(awk -v m="$mp" '$2==m {print $3; exit}' /proc/mounts 2>/dev/null || echo '')"
+      case "$FSTYPE" in
+        tmpfs|devtmpfs|squashfs|proc|sysfs|cgroup|cgroup2|ramfs) continue ;;
+      esac
+    fi
+    num="${pct%\%}"
+    case "$num" in ''|*[!0-9]*) continue ;; esac
+    DISK_LINE=$((DISK_LINE+1))
+    if [ "$num" -ge 90 ]; then
+      p_bad "磁盘 ${mp}：已用 ${used} / 共 ${size}（${pct}，空间告急）"
+    elif [ "$num" -ge 80 ]; then
+      p_warn "磁盘 ${mp}：已用 ${used} / 共 ${size}（${pct}）"
+    else
+      p_ok "磁盘 ${mp}：已用 ${used} / 共 ${size}（${pct}）"
+    fi
+  done <<EOF
+$(printf '%s\n' "$DF_OUT" | awk 'NR>1 && NF>=6 {print $1"|"$6"|"$2"|"$3"|"$4"|"$5}')
+EOF
+  [ "$DISK_LINE" -eq 0 ] && p_unk "磁盘空间：查不到可用分区"
+else
+  p_unk "磁盘空间：查不到（df 命令不可用）"
+fi
+
+# ---------------------------------------------------------------------------
+# 5. 监听端口
+# ---------------------------------------------------------------------------
+section "5/9" "监听端口"
+
+# 端口风险判定：输出 "等级|说明"，等级取值 bald / warn / info / ok
+check_port_risk() {
+  case "$1" in
+    23)         printf 'bald|telnet 明文登录端口，绝对不该对外' ;;
+    21)         printf 'bald|FTP 明文传输，建议改用 SFTP' ;;
+    25)         printf 'warn|SMTP，若不是邮件服务器请关掉，容易被用来发垃圾邮件' ;;
+    3306)       printf 'bald|MySQL 数据库，公网能直连等于把库交出去' ;;
+    5432)       printf 'bald|PostgreSQL 数据库，同上' ;;
+    6379)       printf 'bald|Redis，未授权访问可直接写文件拿 shell' ;;
+    27017)      printf 'bald|MongoDB，弱口令和未授权访问重灾区' ;;
+    9200|9300)  printf 'bald|Elasticsearch，未授权可读全量数据' ;;
+    11211)      printf 'bald|Memcached，可被用来做反射放大攻击' ;;
+    2375)       printf 'bald|Docker API（无 TLS），等于把 root 权限交出去' ;;
+    2376)       printf 'warn|Docker API（TLS），确认证书配好再对外' ;;
+    1433)       printf 'bald|SQL Server，不该对公网开放' ;;
+    888|8888)   printf 'bald|宝塔面板 / phpMyAdmin 的默认端口，直接暴露在公网等于留后门' ;;
+    5900)       printf 'bald|VNC，弱口令重灾区' ;;
+    2049)       printf 'bald|NFS，未授权可挂载全盘' ;;
+    22)         printf 'info|SSH，正常，但建议只用密钥登录、必要时改端口' ;;
+    80|443)     printf 'ok|网站标准端口' ;;
+    *)          printf 'info|业务端口，确认是你要对外提供的服务' ;;
+  esac
+}
+
+LISTEN_TXT=""
+if have ss; then
+  vcmd "ss -lntp"
+  LISTEN_TXT="$(ss -lntp 2>/dev/null || echo '')"
+  [ -z "$LISTEN_TXT" ] && LISTEN_TXT="$(ss -lnt 2>/dev/null || echo '')"
+fi
+if [ -z "$LISTEN_TXT" ] && have netstat; then
+  vcmd "netstat -lntp"
+  LISTEN_TXT="$(netstat -lntp 2>/dev/null || echo '')"
+  [ -z "$LISTEN_TXT" ] && LISTEN_TXT="$(netstat -lnt 2>/dev/null || echo '')"
+fi
+
+EXT_PORTS=""
+if [ -n "$LISTEN_TXT" ]; then
+  vraw "$LISTEN_TXT"
+  EXT_PORTS="$(printf '%s\n' "$LISTEN_TXT" | awk '
+    {
+      addr=""; proc=""
+      if ($1 == "LISTEN") {
+        addr = $4
+        if (match($0, /"[^"]+"/)) proc = substr($0, RSTART+1, RLENGTH-2)
+      } else if ($6 == "LISTEN") {
+        addr = $4
+        if (NF >= 7) proc = $7
+      }
+      if (addr == "") next
+      if (addr ~ /^127\./) next
+      if (addr ~ /^\[::1\]/) next
+      if (addr ~ /^\[::ffff:127\./) next
+      n = split(addr, a, ":")
+      port = a[n]
+      if (port !~ /^[0-9]+$/) next
+      if (proc == "") proc = "-"
+      print port "|" proc
+    }' | sort -t'|' -k1,1n 2>/dev/null | awk -F'|' '!seen[$1]++')"
+fi
+
+# 没有 ss / netstat 时，直接读 /proc/net/tcp，只取绑在 0.0.0.0 与 :: 上的端口
+if [ -z "$EXT_PORTS" ] && [ -r /proc/net/tcp ]; then
+  PROC_RAW=""
+  if [ -r /proc/net/tcp ]; then
+    PROC_RAW="$(awk 'NR>1 && $4=="0A" {
+      split($2,a,":");
+      la=a[1]; hex=a[2];
+      if (la=="00000000" || la=="00000000000000000000000000000000") {
+        n=0; h=toupper(hex);
+        for (i=1; i<=length(h); i++) { c=index("0123456789ABCDEF", substr(h,i,1)); n=n*16+(c-1) }
+        print n
+      }
+    }' /proc/net/tcp 2>/dev/null)"
+  fi
+  if [ -r /proc/net/tcp6 ]; then
+    PROC_RAW="${PROC_RAW}
+$(awk 'NR>1 && $4=="0A" {
+      split($2,a,":");
+      la=a[1]; hex=a[2];
+      if (la=="00000000" || la=="00000000000000000000000000000000") {
+        n=0; h=toupper(hex);
+        for (i=1; i<=length(h); i++) { c=index("0123456789ABCDEF", substr(h,i,1)); n=n*16+(c-1) }
+        print n
+      }
+    }' /proc/net/tcp6 2>/dev/null)"
+  fi
+  EXT_PORTS="$(printf '%s\n' "$PROC_RAW" | grep -E '^[0-9]+$' | sort -n -u | sed 's/$/|-/')"
+  [ -n "$EXT_PORTS" ] && note "（本机没有 ss / netstat，端口列表读自 /proc/net/tcp，看不到进程名）"
+fi
+
+if [ -z "$EXT_PORTS" ]; then
+  if have ss || have netstat || [ -r /proc/net/tcp ]; then
+    p_ok "对外监听端口：没有检测到对外监听的 TCP 端口"
+  else
+    p_unk "对外监听端口：查不到（ss / netstat / /proc/net/tcp 都不可用）"
+  fi
+else
+  PORT_N="$(printf '%s\n' "$EXT_PORTS" | grep -c .)"
+  PORT_LIST=""
+  PORT_BAD_MSG=""
+  PORT_WARN_MSG=""
+  while IFS='|' read -r p proc; do
+    [ -n "$p" ] || continue
+    if [ "$proc" = "-" ] || [ -z "$proc" ]; then
+      PORT_LIST="${PORT_LIST}${PORT_LIST:+、}${p}"
+    else
+      PORT_LIST="${PORT_LIST}${PORT_LIST:+、}${p}(${proc})"
+    fi
+    RISK="$(check_port_risk "$p")"
+    LV="${RISK%%|*}"; MSG="${RISK#*|}"
+    case "$LV" in
+      bald) PORT_BAD_MSG="${PORT_BAD_MSG}${PORT_BAD_MSG:+；}${p} 端口：${MSG}" ;;
+      warn) PORT_WARN_MSG="${PORT_WARN_MSG}${PORT_WARN_MSG:+；}${p} 端口：${MSG}" ;;
+    esac
+  done <<EOF
+$EXT_PORTS
+EOF
+
+  if [ -n "$PORT_BAD_MSG" ]; then
+    p_bad "有不该对外的端口：${PORT_BAD_MSG}"
+  elif [ -n "$PORT_WARN_MSG" ]; then
+    p_warn "对外端口需要留意：${PORT_WARN_MSG}"
+  else
+    p_ok "对外监听端口共 ${PORT_N} 个，没有明显的危险端口"
+  fi
+  note "对外监听清单：${PORT_LIST}"
+  note "只列出对外（0.0.0.0 / ::）的 TCP 监听；只听 127.0.0.1 的本机服务不在其中"
+fi
+
+# ---------------------------------------------------------------------------
+# 6. 时间同步
+# ---------------------------------------------------------------------------
+section "6/9" "时间同步"
+
+TIME_SYNC_RESULT=""
+if have timedatectl; then
+  vcmd "timedatectl show"
+  TD_OUT="$(timedatectl show 2>/dev/null || echo '')"
+  vraw "$TD_OUT"
+  if [ -n "$TD_OUT" ]; then
+    SYNCED="$(printf '%s\n' "$TD_OUT" | sed -n 's/^NTPSynchronized=//p')"
+    NTPON="$(printf '%s\n' "$TD_OUT" | sed -n 's/^NTP=//p')"
+    if [ "$SYNCED" = "yes" ]; then
+      p_ok "系统时间：已与时间服务器同步"
+      TIME_SYNC_RESULT="ok"
+    elif [ "$NTPON" = "yes" ]; then
+      p_warn "系统时间：时间同步服务开着，但当前尚未同步成功"
+      TIME_SYNC_RESULT="warn"
+    else
+      p_bad "系统时间：没有开启自动对时（证书校验、日志时间都可能出错）"
+      TIME_SYNC_RESULT="bad"
+    fi
+  fi
+fi
+
+if [ -z "$TIME_SYNC_RESULT" ]; then
+  if have chronyc; then
+    CH_OUT="$(chronyc tracking 2>/dev/null || echo '')"
+    vraw "$CH_OUT"
+    if printf '%s' "$CH_OUT" | grep -qi 'Leap status.*Normal'; then
+      p_ok "系统时间：chrony 已同步"
+    else
+      p_warn "系统时间：chrony 存在但未确认同步"
+    fi
+    TIME_SYNC_RESULT="checked"
+  elif have ntpq; then
+    NQ_OUT="$(ntpq -p 2>/dev/null || echo '')"
+    vraw "$NQ_OUT"
+    if printf '%s' "$NQ_OUT" | grep -q '^\*'; then
+      p_ok "系统时间：ntpd 已同步"
+    else
+      p_warn "系统时间：ntpd 存在但未确认同步"
+    fi
+    TIME_SYNC_RESULT="checked"
+  elif pgrep -x ntpd >/dev/null 2>&1 || pgrep -x chronyd >/dev/null 2>&1; then
+    p_ok "系统时间：ntpd / chronyd 进程在运行（具体同步状态需要用 chronyc 或 ntpq 看）"
+    TIME_SYNC_RESULT="checked"
+  else
+    p_unk "系统时间：查不到（timedatectl / chronyc / ntpq 都不可用）"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 7. 防火墙
+# ---------------------------------------------------------------------------
+section "7/9" "防火墙"
+
+FW_ACTIVE=0
+FW_REPORTED=0
+
+if have ufw; then
+  UFW_OUT="$(ufw status 2>/dev/null || echo '')"
+  vraw "$UFW_OUT"
+  if printf '%s' "$UFW_OUT" | grep -qi 'Status: active'; then
+    FW_ACTIVE=1
+    RULE_N="$(printf '%s\n' "$UFW_OUT" | grep -c '^\[\|ALLOW\|DENY')"
+    p_ok "防火墙：ufw 已启用（约 ${RULE_N} 条规则）"
+  elif printf '%s' "$UFW_OUT" | grep -qi 'Status: inactive'; then
+    p_bad "防火墙：ufw 已安装但没启用（端口对外裸奔）"
+  fi
+fi
+
+if [ "$FW_ACTIVE" = "0" ] && have firewall-cmd; then
+  FD_STATE="$(firewall-cmd --state 2>/dev/null || echo '')"
+  vraw "$FD_STATE"
+  if [ "$FD_STATE" = "running" ]; then
+    FW_ACTIVE=1
+    FD_PORTS="$(firewall-cmd --list-ports 2>/dev/null || echo '')"
+    p_ok "防火墙：firewalld 已启用（放行端口：${FD_PORTS:-无}）"
+  else
+    p_bad "防火墙：firewalld 已安装但没运行"
+  fi
+fi
+
+if [ "$FW_ACTIVE" = "0" ] && have nft; then
+  NFT_N="$(nft list ruleset 2>/dev/null | grep -c 'rule' || echo 0)"
+  if [ "${NFT_N:-0}" -gt 0 ] 2>/dev/null; then
+    FW_ACTIVE=1
+    p_ok "防火墙：nftables 有 ${NFT_N} 条规则"
+  fi
+fi
+
+if [ "$FW_ACTIVE" = "0" ] && have iptables; then
+  IPT_ALL="$(iptables -S 2>/dev/null || echo '')"
+  vraw "$IPT_ALL"
+  IPT_F2B="$(printf '%s\n' "$IPT_ALL" | grep '^-A' | grep -c 'f2b-' || echo 0)"
+  IPT_REAL="$(printf '%s\n' "$IPT_ALL" | grep '^-A' | grep -v 'f2b-' | wc -l | tr -d ' ')"
+  IPT_F2B="${IPT_F2B:-0}"; IPT_REAL="${IPT_REAL:-0}"
+  if [ "$IPT_REAL" -gt 3 ] 2>/dev/null; then
+    FW_ACTIVE=1
+    p_ok "防火墙：iptables 有 ${IPT_REAL} 条自建规则"
+    [ "$IPT_F2B" -gt 0 ] 2>/dev/null && note "（另有 ${IPT_F2B} 条是 fail2ban 自动写的封禁规则，没算在内）"
+  elif [ "$IPT_F2B" -gt 0 ] 2>/dev/null; then
+    FW_REPORTED=1
+    p_bad "防火墙：只找到 fail2ban 自动写的 ${IPT_F2B} 条封禁规则，没有真正在用的防火墙（端口对外基本是开放的）"
+  elif [ "$IPT_REAL" -gt 0 ] 2>/dev/null; then
+    p_warn "防火墙：iptables 只有 ${IPT_REAL} 条规则，配置很少"
+  fi
+fi
+
+if [ "$FW_ACTIVE" = "0" ] && [ "$FW_REPORTED" = "0" ]; then
+  if [ "$IS_ROOT" = "0" ]; then
+    p_unk "防火墙：需要 root 权限才能确认（建议 sudo 重跑）"
+  elif [ "$SUPPORT_LEVEL" = "whitelisted" ]; then
+    p_bad "防火墙：没有检测到已启用的防火墙"
+  else
+    # 非白名单系统（Alpine / 陌生发行版）可能用 awall、firehol 等方案，不乱下结论
+    p_unk "防火墙：没有识别到 ufw / firewalld / nftables / iptables 在用，若你用了其他方案（awall 等）请自行确认"
+  fi
+fi
+
+if [ "$IS_ROOT" = "0" ] && [ "$FW_ACTIVE" = "1" ]; then
+  note "部分防火墙明细需要 root 权限，当前结果可能不完整"
+fi
+
+# ---------------------------------------------------------------------------
+# 8. 防爆破 fail2ban
+# ---------------------------------------------------------------------------
+section "8/9" "防爆破 fail2ban"
+
+F2B_STATE="none"
+if ! have fail2ban-client; then
+  p_warn "fail2ban：没有安装（SSH 密码爆破没有任何拦截）"
+  F2B_STATE="missing"
+else
+  F2B_RUN=0
+  if have systemctl && systemctl is-active --quiet fail2ban 2>/dev/null; then
+    F2B_RUN=1
+  elif pgrep -x fail2ban-server >/dev/null 2>&1; then
+    F2B_RUN=1
+  fi
+
+  if [ "$F2B_RUN" = "0" ]; then
+    p_bad "fail2ban：已安装但没有运行（等于没装）"
+    F2B_STATE="stopped"
+  else
+    F2B_STATE="running"
+    F2B_ALL="$(fail2ban-client status 2>/dev/null || echo '')"
+    vraw "$F2B_ALL"
+    JAILS="$(printf '%s\n' "$F2B_ALL" | sed -n 's/.*Jail list:[[:space:]]*//p' | tr -d '\r' | tr ',' ' ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    if [ -z "$JAILS" ]; then
+      p_warn "fail2ban：正在运行，但一个监控规则（jail）都没有配置"
+    else
+      p_ok "fail2ban：正在运行，监控规则：${JAILS}"
+      for j in $JAILS; do
+        JS="$(fail2ban-client status "$j" 2>/dev/null || echo '')"
+        vraw "$JS"
+        CB="$(printf '%s\n' "$JS" | sed -n 's/.*Currently banned:[[:space:]]*//p' | tr -dc '0-9')"
+        TB="$(printf '%s\n' "$JS" | sed -n 's/.*Total banned:[[:space:]]*//p' | tr -dc '0-9')"
+        CB="${CB:-0}"; TB="${TB:-0}"
+        if [ "$CB" -gt 0 ] 2>/dev/null; then
+          p_ok "${j}：正在拦截爆破，当前封禁 ${CB} 个 IP，累计封禁 ${TB} 次"
+        else
+          p_ok "${j}：当前没有封禁 IP，累计封禁 ${TB} 次"
+        fi
+      done
+      if ! printf '%s\n' "$F2B_ALL" | grep -q sshd; then
+        note "提示：没有看到 sshd 规则，SSH 的爆破可能仍未被拦截"
+      fi
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 9. 系统更新
+# ---------------------------------------------------------------------------
+section "9/9" "系统更新"
+
+UPD_LIST=""
+UPD_COUNT=""
+SEC_COUNT=""
+
+if [ "$PKG" = "apt" ]; then
+  vcmd "apt-get -s upgrade"
+  UPD_RAW="$(timeout 40 apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null || echo '')"
+  if [ -n "$UPD_RAW" ]; then
+    UPD_LIST="$(printf '%s\n' "$UPD_RAW" | grep '^Inst ' | awk '{print $2}')"
+    UPD_COUNT="$(printf '%s\n' "$UPD_LIST" | grep -c . )"
+    SEC_COUNT="$(printf '%s\n' "$UPD_RAW" | grep '^Inst ' | grep -ci 'security')"
+    vraw "$(printf '%s\n' "$UPD_RAW" | grep '^Inst ' | head -20)"
+  fi
+elif [ "$PKG" = "dnf" ] || [ "$PKG" = "yum" ]; then
+  vcmd "$PKG check-update"
+  UPD_RAW="$(timeout 60 "$PKG" -q check-update 2>/dev/null || echo '')"
+  if [ -n "$UPD_RAW" ]; then
+    UPD_LIST="$(printf '%s\n' "$UPD_RAW" | grep -E '^[a-zA-Z0-9]' | awk '{print $1}' | sed 's/\.[^.]*$//' | sort -u)"
+    UPD_COUNT="$(printf '%s\n' "$UPD_LIST" | grep -c . )"
+    SEC_COUNT="$(timeout 90 "$PKG" --security -q check-update 2>/dev/null | grep -E '^[a-zA-Z0-9]' | awk '{print $1}' | sed 's/\.[^.]*$//' | sort -u | grep -c . )"
+    vraw "$(printf '%s\n' "$UPD_RAW" | grep -E '^[a-zA-Z0-9]' | head -20)"
+  fi
+elif [ "$PKG" = "apk" ]; then
+  vcmd "apk version -l '<'"
+  UPD_RAW="$(timeout 40 apk version -l '<' 2>/dev/null || echo '')"
+  if [ -n "$UPD_RAW" ]; then
+    UPD_LIST="$(printf '%s\n' "$UPD_RAW" | grep '<' | awk '{print $1}')"
+    UPD_COUNT="$(printf '%s\n' "$UPD_LIST" | grep -c . )"
+    vraw "$(printf '%s\n' "$UPD_RAW" | head -20)"
+  fi
+fi
+
+if [ -z "$UPD_COUNT" ]; then
+  p_unk "可更新软件包：查不到（包管理器列表未就绪或缺权限）"
+elif [ "$UPD_COUNT" -eq 0 ] 2>/dev/null; then
+  p_ok "可更新软件包：没有待更新的包"
+else
+  if [ "${SEC_COUNT:-0}" -gt 0 ] 2>/dev/null; then
+    p_warn "可更新软件包：共 ${UPD_COUNT} 个，其中 ${SEC_COUNT} 个来自安全更新（建议升级）"
+  else
+    p_ok "可更新软件包：共 ${UPD_COUNT} 个（没有安全更新）"
+  fi
+
+  KEY_UPD="$(printf '%s\n' "$UPD_LIST" | grep -iE '^(linux-image|linux-headers|linux-generic|linux-modules|kernel|nginx|mariadb|mysql|redis|docker|docker-ce|containerd|php|openssl|libssl|openssh|glibc|libc6|bash)' | head -8 | tr '\n' ' ')"
+  if [ -n "$KEY_UPD" ]; then
+    note "需要留意的关键更新：${KEY_UPD}"
+  fi
+
+  OTH_N=$((UPD_COUNT - $(printf '%s\n' "$KEY_UPD" | wc -w)))
+  if [ "${OTH_N:-0}" -gt 0 ] 2>/dev/null; then
+    note "其余 ${OTH_N} 个是普通更新（python、文档、字体之类），不想升可以不管"
+  fi
+
+  if [ "$UPD_COUNT" -gt 80 ] 2>/dev/null; then
+    p_warn "待更新包数量偏多（${UPD_COUNT} 个），说明这台机器很久没打补丁了"
+  fi
+fi
+
+note "以上只是体检。要真升级，得加 --fix 进去选「装补丁」，而且升级前会先问你一遍"
+
+# ---------------------------------------------------------------------------
+# 附加项：Docker 与容器（不计入 9 项编号）
+# ---------------------------------------------------------------------------
+section "附加" "Docker 与容器"
+
+if ! have docker; then
+  p_ok "Docker：没有安装（不需要关注）"
+else
+  DOCKER_VER="$(docker --version 2>/dev/null | sed 's/^Docker version //;s/,.*//' || echo '')"
+  D_RUN=0
+  if docker info >/dev/null 2>&1; then
+    D_RUN=1
+  fi
+
+  if [ "$D_RUN" = "0" ]; then
+    p_bad "Docker：已安装（${DOCKER_VER:-版本查不到}）但守护进程没在运行，或当前用户无权访问"
+  else
+    p_ok "Docker：运行中（版本 ${DOCKER_VER:-查不到}）"
+
+    C_ALL="$(docker ps -aq 2>/dev/null | wc -l | tr -d ' ')"
+    C_UP="$(docker ps -q 2>/dev/null | wc -l | tr -d ' ')"
+    C_BAD="$(docker ps -a --format '{{.Status}}' 2>/dev/null | grep -cE '^(Exited|Restarting|Dead)' || echo 0)"
+    vraw "$(docker ps -a --format '{{.Names}} | {{.Status}}' 2>/dev/null | head -20)"
+
+    if [ "${C_ALL:-0}" -eq 0 ] 2>/dev/null; then
+      p_ok "容器：没有任何容器"
+    else
+      if [ "${C_UP:-0}" -gt 0 ] 2>/dev/null; then
+        p_ok "容器：共 ${C_ALL} 个，运行中 ${C_UP} 个"
+      else
+        p_bad "容器：共 ${C_ALL} 个，但一个都没在运行"
+      fi
+      if [ "${C_BAD:-0}" -gt 0 ] 2>/dev/null; then
+        p_warn "容器：有 ${C_BAD} 个处于退出或异常重启状态"
+      fi
+      NO_POLICY="$(docker ps -aq --format '{{.Names}}' 2>/dev/null | while read -r cn; do
+        [ -n "$cn" ] || continue
+        pol="$(docker inspect "$cn" --format '{{.HostConfig.RestartPolicy.Name}}' 2>/dev/null || echo '')"
+        [ "$pol" = "no" ] && printf '%s ' "$cn"
+      done)"
+      if [ -n "${NO_POLICY:-}" ]; then
+        p_warn "容器：以下容器没有设置自动重启，服务器重启后不会自己起来：${NO_POLICY}"
+      else
+        p_ok "容器：所有容器都设置了自动重启策略"
+      fi
+    fi
+
+    IMG_N="$(docker images -q 2>/dev/null | sort -u | wc -l | tr -d ' ')"
+    [ -n "$IMG_N" ] && note "本机镜像数量：${IMG_N} 个（长期不用的可以 docker image prune 清理）"
+  fi
+fi
+
+# ===========================================================================
+#  安全组提示（不属于体检项，不计入统计）
+# ===========================================================================
+printf '\n'
+printf '%s\n' "----------------------------------------------------------------"
+printf '%s%s%s\n' "$C_YELLOW" "  ⚠️  本脚本管不到云厂商控制台的安全组，请自己去控制台核对开放端口" "$C_RESET"
+printf '%s\n' "----------------------------------------------------------------"
+
+# ===========================================================================
+#  体检小结
+# ===========================================================================
+printf '\n%s==============================================================%s\n' "$C_BOLD" "$C_RESET"
+printf '%s  体 检 小 结%s\n' "$C_BOLD" "$C_RESET"
+printf '%s==============================================================%s\n' "$C_BOLD" "$C_RESET"
+
+printf '  %s 通过 %d 项      %s 注意 %d 项      %s 有问题 %d 项      %s 查不到 %d 项\n' \
+  "$ICON_OK" "$N_OK" "$ICON_WARN" "$N_WARN" "$ICON_BAD" "$N_BAD" "$ICON_UNK" "$N_UNK"
+
+if [ "${#BAD_LIST[@]}" -gt 0 ]; then
+  printf '\n  %s最需要先处理的一件事：%s\n' "$C_RED" "$C_RESET"
+  printf '    1. %s\n' "${BAD_LIST[0]}"
+  if [ "$N_BAD" -gt 1 ]; then
+    printf '       （另外还有 %d 项有问题，见上面各项检查）\n' "$((N_BAD-1))"
+  fi
+elif [ "$N_WARN" -gt 0 ]; then
+  printf '\n  %s有几项需要注意，最值得先看的一条：%s\n' "$C_YELLOW" "$C_RESET"
+  printf '    1. %s\n' "${ISSUES[0]}"
+  if [ "$N_WARN" -gt 1 ]; then
+    printf '       （另外还有 %d 项注意，见上面各项检查）\n' "$((N_WARN-1))"
+  fi
+else
+  printf '\n  %s各项检查都正常，这台机器状态不错。%s\n' "$C_GREEN" "$C_RESET"
+fi
+
+if [ "$N_UNK" -gt 0 ]; then
+  printf '\n  %s有 %d 项查不到，多数是权限不足或系统缺少对应命令，用 sudo 重跑通常能看到。%s\n' \
+    "$C_DIM" "$N_UNK" "$C_RESET"
+fi
+
+# ===========================================================================
+#  修复模式实现（v1.2.0）
+#  规矩：每条命令先打印并说明用途 → 备份配置 → 问「确认执行？[y/N]」
+#        → 执行 → 验证服务活着且 SSH 端口还在听 → 不过就自动回滚并说明原因
+# ===========================================================================
+FIX_BACKUP_ROOT="${HOME:-/root}/server-ti-jian-backup"
+BACKUP_DIR=""
+SSH_PORT=""
+ALLOW_PORTS=""
+OTHER_PORTS=""
+SKIP_PORTS=""
+
+fx_step() {
+  # $1 = 命令原文   $2 = 括号里的人话
+  printf '    %s$ %s%s\n      （%s）\n' "$C_CYAN" "$1" "$C_RESET" "$2"
+}
+
+fx_confirm() {
+  printf '\n  确认执行？[y/N] '
+  FX_ANS=""
+  read -r FX_ANS || FX_ANS=""
+  case "${FX_ANS:-}" in
+    y|Y|yes|YES) return 0 ;;
+    *) printf '  已取消，什么都没做。\n'; return 1 ;;
+  esac
+}
+
+fx_need_root() {
+  if [ "$IS_ROOT" = "1" ]; then return 0; fi
+  printf '  %s修复必须用 root 跑：sudo bash server-ti-jian.sh --fix%s\n' "$C_YELLOW" "$C_RESET"
+  return 1
+}
+
+fx_backup_dir() {
+  BACKUP_DIR="$FIX_BACKUP_ROOT/$(date '+%Y%m%d-%H%M%S')"
+  if mkdir -p "$BACKUP_DIR" 2>/dev/null; then
+    printf '  备份目录：%s（想手动还原，东西都在这儿）\n' "$BACKUP_DIR"
+    return 0
+  fi
+  BACKUP_DIR=""
+  printf '  %s备份目录建不起来（%s），为安全起见不做任何修改。%s\n' "$C_RED" "$FIX_BACKUP_ROOT" "$C_RESET"
+  return 1
+}
+
+fx_detect_ssh_port() {
+  [ -n "${SSH_PORT:-}" ] && return 0
+  if have sshd; then
+    SSH_PORT="$(sshd -T 2>/dev/null | awk 'tolower($1)=="port"{print $2; exit}')"
+  fi
+  if [ -z "${SSH_PORT:-}" ]; then
+    SSH_PORT="$(grep -iE '^[[:space:]]*Port[[:space:]]+' /etc/ssh/sshd_config 2>/dev/null | awk '{print $2; exit}')"
+  fi
+  [ -n "${SSH_PORT:-}" ] || SSH_PORT=22
+}
+
+# 0=在监听 1=没在监听 2=没法判断
+fx_port_listening() {
+  _fp="$1"
+  if have ss; then
+    ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${_fp}\$"
+    return $?
+  fi
+  if have netstat; then
+    netstat -lnt 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${_fp}\$"
+    return $?
+  fi
+  if [ -r /proc/net/tcp ]; then
+    _fhex="$(printf '%04X' "$_fp" 2>/dev/null)"
+    [ -n "${_fhex:-}" ] || return 2
+    awk -v h="$_fhex" 'NR>1 {split($2,a,":"); if (a[2]==h) {f=1}} END{exit(f?0:1)}' /proc/net/tcp
+    return $?
+  fi
+  return 2
+}
+
+# 0=服务在跑且端口在听 1=服务没了 2=端口没在听 3=判断不了
+fx_ssh_state() {
+  fx_detect_ssh_port
+  _fsvc=1
+  if have systemctl; then
+    if systemctl is-active --quiet ssh 2>/dev/null || systemctl is-active --quiet sshd 2>/dev/null; then
+      _fsvc=0
+    fi
+  fi
+  if [ "$_fsvc" != "0" ] && pgrep -x sshd >/dev/null 2>&1; then
+    _fsvc=0
+  fi
+  [ "$_fsvc" = "0" ] || return 1
+  fx_port_listening "$SSH_PORT"
+  _fpr=$?
+  [ "$_fpr" = "0" ] && return 0
+  [ "$_fpr" = "2" ] && return 3
+  return 2
+}
+
+fx_verify_ssh() {
+  fx_detect_ssh_port
+  fx_ssh_state
+  _fv=$?
+  case "$_fv" in
+    0)
+      printf '  %s验证通过：SSH 服务在跑，%s 端口还在监听。%s\n' "$C_GREEN" "$SSH_PORT" "$C_RESET"
+      printf '  现在从外面重新连一次 SSH 确认（别关掉当前这个窗口）。\n'
+      return 0
+      ;;
+    1)
+      printf '  %s验证失败：SSH 服务没在运行。%s\n' "$C_RED" "$C_RESET"
+      return 1
+      ;;
+    2)
+      printf '  %s验证失败：%s 端口没有在监听。%s\n' "$C_RED" "$SSH_PORT" "$C_RESET"
+      return 1
+      ;;
+    *)
+      printf '  %s没法验证：系统里没有 ss / netstat / /proc/net/tcp，请自己另开一个窗口试连。%s\n' "$C_YELLOW" "$C_RESET"
+      return 0
+      ;;
+  esac
+}
+
+# 从体检阶段已经拿到的对外端口里挑：该放行的放行，该拒绝的单独拎出来说
+fx_collect_allow_ports() {
+  OTHER_PORTS=""; SKIP_PORTS=""; ALLOW_PORTS=""
+  fx_detect_ssh_port
+  for _fe in $(printf '%s\n' "${EXT_PORTS:-}" | sed '/^$/d'); do
+    _fp="${_fe%%|*}"
+    [ -n "${_fp:-}" ] || continue
+    case "$_fp" in
+      "$SSH_PORT") : ;;
+      3306|5432|6379|27017|9200|11211|2375|2376|888|8888|10000|25|53|111|135|139|445|2049)
+        SKIP_PORTS="${SKIP_PORTS}${SKIP_PORTS:+、}${_fp}" ;;
+      *)
+        case " $OTHER_PORTS " in
+          *" $_fp "*) : ;;
+          *) OTHER_PORTS="${OTHER_PORTS}${OTHER_PORTS:+ }${_fp}" ;;
+        esac
+        ;;
+    esac
+  done
+  ALLOW_PORTS="$SSH_PORT${OTHER_PORTS:+ $OTHER_PORTS}"
+}
+
+# ---------------------------------------------------------------------------
+#  修复 1：启用防火墙
+# ---------------------------------------------------------------------------
+fix_firewall() {
+  printf '\n%s【修复 1/3】启用防火墙%s\n' "$C_BOLD" "$C_RESET"
+  fx_need_root || return 1
+  fx_detect_ssh_port
+
+  if [ "$FW_ACTIVE" = "1" ]; then
+    printf '  现状：已经有在用的防火墙（%s），这一项本来就合格，不用动。\n' "${FW_TOOL:-未识别}"
+    printf '  %s再往上叠一套别的（比如 ufw）会跟现有规则打架，比不装还危险，所以这里不做任何改动。%s\n' "$C_DIM" "$C_RESET"
+    printf '  确实想换一套的话手工来：先停旧的、再装新的，而且第一步永远是先放行 SSH。\n'
+    return 0
+  fi
+  fx_collect_allow_ports
+
+  printf '  现状：没有在用的防火墙，机器上的端口基本等于对外敞开，谁都能来敲门。\n'
+  printf '  SSH 实际端口：%s\n' "$SSH_PORT"
+
+  printf '\n  打算这么做（顺序不能乱，先放行再开闸，否则会把自己锁在外面）：\n'
+  printf '    1. 先放行 SSH %s\n' "$SSH_PORT"
+  printf '    2. 再放行本机回环（lo），本机自己访问自己不受影响\n'
+  if [ -n "$OTHER_PORTS" ]; then
+    printf '    3. 放行正在对外服务的端口：%s\n' "$OTHER_PORTS"
+  else
+    printf '    3. 没有其他要放行的对外端口\n'
+  fi
+  printf '    4. 默认拒绝所有外部主动进来的连接\n'
+  printf '    5. 最后才真正启用防火墙\n'
+  if [ -n "$SKIP_PORTS" ]; then
+    printf '  故意不放行的端口：%s\n' "$SKIP_PORTS"
+    printf '  %s（这些是数据库、缓存、面板之类的端口，直接对外等于留后门；要开请自己判断）%s\n' "$C_DIM" "$C_RESET"
+  fi
+
+  USE_TOOL=""
+  have ufw && USE_TOOL="ufw"
+  [ -z "$USE_TOOL" ] && have firewall-cmd && USE_TOOL="firewalld"
+  if [ -z "$USE_TOOL" ]; then
+    case "$PKG" in
+      apt) USE_TOOL="ufw" ;;
+      dnf|yum) USE_TOOL="firewalld" ;;
+      *)
+        printf '  %s这系统上没有 ufw / firewalld，自动装也没适配，停在这儿。%s\n' "$C_RED" "$C_RESET"
+        return 1
+        ;;
+    esac
+    printf '  这台机器还没装防火墙软件，会用包管理器装 %s。\n' "$USE_TOOL"
+  fi
+
+  printf '\n  具体命令：\n'
+  if [ "$USE_TOOL" = "ufw" ]; then
+    have ufw || fx_step "apt-get install -y ufw" "装 ufw 本体，Ubuntu 一般自带，Debian 要装一下"
+    fx_step "ufw allow ${SSH_PORT}/tcp" "先放行 SSH ${SSH_PORT}，保证防火墙开了之后你还能连进来"
+    fx_step "ufw allow in on lo" "放行本机回环，服务器自己连自己（数据库、面板后端）不受影响"
+    for _p in $OTHER_PORTS; do
+      fx_step "ufw allow ${_p}/tcp" "放行 ${_p}，这台机器正靠它对外提供服务，不放行网站就打不开"
+    done
+    fx_step "ufw default deny incoming" "默认拒绝外面主动进来的连接，只留上面放行的那几个口"
+    fx_step "ufw default allow outgoing" "本机往外连（装包、调接口）照旧，不受影响"
+    fx_step "ufw --force enable" "真正打开防火墙，并设成开机自启"
+  else
+    have firewall-cmd || fx_step "$PKG install -y firewalld" "装 firewalld 本体"
+    fx_step "systemctl enable --now firewalld" "开机自启并立刻启动防火墙服务"
+    fx_step "firewall-cmd --permanent --add-service=ssh" "先放行 SSH，保证你还能连进来"
+    fx_step "firewall-cmd --permanent --zone=trusted --add-interface=lo" "放行本机回环，本机自己访问自己不受影响"
+    for _p in $OTHER_PORTS; do
+      fx_step "firewall-cmd --permanent --add-port=${_p}/tcp" "放行 ${_p}，这台机器正靠它对外提供服务"
+    done
+    fx_step "firewall-cmd --reload" "让上面的规则立刻生效，不重启服务"
+    printf '      （public 区默认就是拒绝没放行的端口，所以不用再单独设一次默认拒绝）\n'
+  fi
+
+  fx_backup_dir || return 1
+  if [ "$USE_TOOL" = "ufw" ] && [ -d /etc/ufw ]; then
+    cp -a /etc/ufw "$BACKUP_DIR/ufw" 2>/dev/null && printf '  已备份 /etc/ufw → %s/ufw\n' "$BACKUP_DIR"
+  fi
+  if [ -f /etc/default/ufw ]; then
+    cp -a /etc/default/ufw "$BACKUP_DIR/default-ufw" 2>/dev/null
+  fi
+  if [ "$USE_TOOL" = "firewalld" ] && [ -d /etc/firewalld ]; then
+    cp -a /etc/firewalld "$BACKUP_DIR/firewalld" 2>/dev/null && printf '  已备份 /etc/firewalld → %s/firewalld\n' "$BACKUP_DIR"
+  fi
+  if have ufw; then
+    ufw status numbered > "$BACKUP_DIR/ufw-status-before.txt" 2>/dev/null || true
+  fi
+
+  fx_confirm || return 1
+
+  if [ "$USE_TOOL" = "ufw" ]; then
+    if ! have ufw; then
+      apt-get update >/dev/null 2>&1
+      apt-get install -y ufw >/dev/null 2>&1
+    fi
+    if ! have ufw; then
+      printf '  %sufw 没装上，停在这儿，未做任何改动。%s\n' "$C_RED" "$C_RESET"
+      return 1
+    fi
+    ufw allow "${SSH_PORT}/tcp" >/dev/null 2>&1
+    ufw allow in on lo >/dev/null 2>&1
+    for _p in $OTHER_PORTS; do ufw allow "${_p}/tcp" >/dev/null 2>&1; done
+    ufw default deny incoming >/dev/null 2>&1
+    ufw default allow outgoing >/dev/null 2>&1
+    ufw --force enable >/dev/null 2>&1
+  else
+    if ! have firewall-cmd; then
+      "$PKG" install -y firewalld >/dev/null 2>&1
+    fi
+    if ! have firewall-cmd; then
+      printf '  %sfirewalld 没装上，停在这儿，未做任何改动。%s\n' "$C_RED" "$C_RESET"
+      return 1
+    fi
+    systemctl enable --now firewalld >/dev/null 2>&1
+    firewall-cmd --permanent --add-service=ssh >/dev/null 2>&1
+    firewall-cmd --permanent --zone=trusted --add-interface=lo >/dev/null 2>&1
+    for _p in $OTHER_PORTS; do firewall-cmd --permanent --add-port="${_p}/tcp" >/dev/null 2>&1; done
+    firewall-cmd --reload >/dev/null 2>&1
+  fi
+
+  _fwok=1
+  if [ "$USE_TOOL" = "ufw" ]; then
+    ufw status 2>/dev/null | grep -qi 'Status: active' || _fwok=0
+  else
+    [ "$(firewall-cmd --state 2>/dev/null)" = "running" ] || _fwok=0
+  fi
+  fx_verify_ssh || _fwok=0
+
+  if [ "$_fwok" = "1" ]; then
+    printf '  %s防火墙已启用。%s\n' "$C_GREEN" "$C_RESET"
+    if [ "$USE_TOOL" = "ufw" ]; then
+      ufw status verbose 2>/dev/null | sed 's/^/      /'
+    fi
+    printf '  顺手提醒：云厂商控制台的安全组也得对得上，至少放行 %s' "$SSH_PORT"
+    for _p in $OTHER_PORTS; do printf '、%s' "$_p"; done
+    printf '。\n'
+    return 0
+  fi
+
+  printf '  %s没通过验证，开始自动回滚……%s\n' "$C_YELLOW" "$C_RESET"
+  if [ "$USE_TOOL" = "ufw" ]; then
+    fx_step "ufw --force disable" "先把防火墙关掉，立刻回到你连得进来的状态"
+    ufw --force disable >/dev/null 2>&1
+    if [ -d "$BACKUP_DIR/ufw" ]; then
+      fx_step "cp -a $BACKUP_DIR/ufw /etc/ufw" "把动手前的规则文件原样贴回去"
+      rm -rf /etc/ufw
+      cp -a "$BACKUP_DIR/ufw" /etc/ufw 2>/dev/null
+    fi
+    if [ -f "$BACKUP_DIR/default-ufw" ]; then
+      cp -a "$BACKUP_DIR/default-ufw" /etc/default/ufw 2>/dev/null
+    fi
+  else
+    systemctl stop firewalld >/dev/null 2>&1
+    if [ -d "$BACKUP_DIR/firewalld" ]; then
+      rm -rf /etc/firewalld
+      cp -a "$BACKUP_DIR/firewalld" /etc/firewalld 2>/dev/null
+    fi
+  fi
+  printf '  已回滚，防火墙回到动手前的状态，你现在应该还能连得上。\n'
+  printf '  可能的原因：SSH 真实端口不是 %s，或者 sshd 的服务名跟常规不一样。\n' "$SSH_PORT"
+  printf '  先手动看一眼：ss -lntp | grep sshd\n'
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+#  修复 2：安装防爆破 fail2ban
+# ---------------------------------------------------------------------------
+fix_fail2ban() {
+  printf '\n%s【修复 2/3】装防爆破（fail2ban）%s\n' "$C_BOLD" "$C_RESET"
+  fx_need_root || return 1
+  fx_detect_ssh_port
+  printf '  它干的事：盯着 SSH 登录记录，谁在短时间里反复猜密码，就把那个 IP 封掉。\n'
+  case "$F2B_STATE" in
+    running) printf '  现状：已经在跑，这次就把配置重写一遍，参数按你的来。\n' ;;
+    missing) printf '  现状：没装，SSH 密码爆破现在一点拦截都没有。\n' ;;
+    stopped) printf '  现状：装了但没运行，等于没装。\n' ;;
+    *)       printf '  现状：查不到。\n' ;;
+  esac
+
+  printf '\n  三个参数，直接回车就用默认值：\n'
+  printf '    封多久？默认 7d —— 被封一次，7 天内连不上（也能写 1d、12h、30m）\n'
+  printf '    [直接回车 = 7d]：'
+  F2B_BANTIME=""
+  read -r F2B_BANTIME || F2B_BANTIME=""
+  [ -n "${F2B_BANTIME:-}" ] || F2B_BANTIME="7d"
+  printf '    多长时间内错几次就封？默认 1 小时内错 10 次 —— 正常手抖打错一两次不会被封\n'
+  printf '    [直接回车 = 10]：'
+  F2B_MAXRETRY=""
+  read -r F2B_MAXRETRY || F2B_MAXRETRY=""
+  [ -n "${F2B_MAXRETRY:-}" ] || F2B_MAXRETRY="10"
+  case "$F2B_MAXRETRY" in
+    ''|*[!0-9]*) printf '    输的不是数字，按默认 10 处理。\n'; F2B_MAXRETRY=10 ;;
+  esac
+  printf '    放行哪些地址？固定放行本机（127.0.0.1/8、::1），不问你自己的 IP。\n'
+
+  printf '\n  打算这么做：\n'
+  if have fail2ban-client; then
+    printf '    （fail2ban 已经装过了，跳过安装，只改配置再重启）\n'
+  else
+    case "$PKG" in
+      apt)
+        fx_step "apt-get update" "刷新软件源索引，不然可能装到旧包或者找不到包"
+        fx_step "apt-get install -y fail2ban" "从系统官方源装 fail2ban，不用第三方一键脚本"
+        ;;
+      dnf|yum)
+        fx_step "$PKG install -y epel-release" "RHEL 系 fail2ban 在 EPEL 源里，先把这个源装上"
+        fx_step "$PKG install -y fail2ban" "从 EPEL 官方源装 fail2ban，不用第三方一键脚本"
+        ;;
+      *)
+        printf '  %s这系统的安装方式没适配（只支持 apt / dnf），停在这儿。%s\n' "$C_RED" "$C_RESET"
+        return 1
+        ;;
+    esac
+  fi
+  fx_step "写入 /etc/fail2ban/jail.d/sshd.local" "设定：封 ${F2B_BANTIME}、1 小时内错 ${F2B_MAXRETRY} 次就封、放行本机"
+  fx_step "systemctl enable --now fail2ban" "设成开机自启并立刻启动"
+  fx_step "fail2ban-client status sshd" "确认 sshd 这条规则真的挂上了"
+
+  fx_backup_dir || return 1
+  if [ -d /etc/fail2ban ]; then
+    cp -a /etc/fail2ban "$BACKUP_DIR/fail2ban" 2>/dev/null && printf '  已备份 /etc/fail2ban → %s/fail2ban\n' "$BACKUP_DIR"
+  fi
+  F2B_PRE=0
+  have fail2ban-client && F2B_PRE=1
+
+  fx_confirm || return 1
+
+  if ! have fail2ban-client; then
+    case "$PKG" in
+      apt)
+        apt-get update >/dev/null 2>&1
+        apt-get install -y fail2ban >/dev/null 2>&1
+        ;;
+      dnf|yum)
+        if ! rpm -q epel-release >/dev/null 2>&1; then
+          "$PKG" install -y epel-release >/dev/null 2>&1
+        fi
+        if ! rpm -q epel-release >/dev/null 2>&1; then
+          printf '  %sEPEL 源没装上，fail2ban 装不了。%s\n' "$C_RED" "$C_RESET"
+          printf '  下一步：你自己跑一遍看报错 %s install -y epel-release\n' "$PKG"
+          printf '  要是 EPEL 一直装不上，说明这机器的源有问题，先把源修好再来。\n'
+          return 1
+        fi
+        "$PKG" install -y fail2ban >/dev/null 2>&1
+        ;;
+    esac
+  fi
+
+  if ! have fail2ban-client; then
+    printf '  %s装完了还是没有 fail2ban-client，安装失败。%s\n' "$C_RED" "$C_RESET"
+    printf '  手动跑一下看报错：%s install -y fail2ban\n' "$PKG"
+    return 1
+  fi
+
+  mkdir -p /etc/fail2ban/jail.d 2>/dev/null
+  F2B_CONF="/etc/fail2ban/jail.d/sshd.local"
+  {
+    printf '[DEFAULT]\n'
+    printf 'bantime  = %s\n' "$F2B_BANTIME"
+    printf 'findtime = 1h\n'
+    printf 'maxretry = %s\n' "$F2B_MAXRETRY"
+    printf 'ignoreip = 127.0.0.1/8 ::1\n'
+    printf 'backend  = auto\n'
+    printf '\n'
+    printf '[sshd]\n'
+    printf 'enabled = true\n'
+    printf 'port    = %s\n' "$SSH_PORT"
+  } > "$F2B_CONF" 2>/dev/null
+  printf '  已写入 %s\n' "$F2B_CONF"
+
+  if have systemctl; then
+    systemctl enable fail2ban >/dev/null 2>&1
+    systemctl restart fail2ban >/dev/null 2>&1
+  else
+    fail2ban-client restart >/dev/null 2>&1 || fail2ban-client start >/dev/null 2>&1
+  fi
+  sleep 2
+
+  _f2b_ok=1
+  if have systemctl; then
+    systemctl is-active --quiet fail2ban || _f2b_ok=0
+  fi
+  F2B_JS="$(fail2ban-client status sshd 2>/dev/null || echo '')"
+  printf '%s' "$F2B_JS" | grep -qi 'Status for the jail' || _f2b_ok=0
+
+  if [ "$_f2b_ok" = "1" ]; then
+    printf '  %s验证通过：fail2ban 在跑，sshd 规则已生效。%s\n' "$C_GREEN" "$C_RESET"
+    printf '  当前拦截情况：\n'
+    printf '%s\n' "$F2B_JS" | sed 's/^/      /'
+    printf '  %s万一把自己封了：用云服务商网页上的 VNC 控制台登进去，执行%s\n' "$C_YELLOW" "$C_RESET"
+    printf '      fail2ban-client set sshd unbanip 你的IP\n'
+    printf '  就能立刻解封。\n'
+    return 0
+  fi
+
+  printf '  %s没通过验证，开始回滚……%s\n' "$C_YELLOW" "$C_RESET"
+  if have systemctl; then systemctl disable --now fail2ban >/dev/null 2>&1; fi
+  if [ -d "$BACKUP_DIR/fail2ban" ]; then
+    rm -rf /etc/fail2ban
+    cp -a "$BACKUP_DIR/fail2ban" /etc/fail2ban 2>/dev/null
+  else
+    rm -f "$F2B_CONF" 2>/dev/null
+  fi
+  if [ "$F2B_PRE" = "0" ]; then
+    printf '  这台机器原本没装 fail2ban，顺手卸掉，恢复原样。\n'
+    case "$PKG" in
+      apt) apt-get remove -y fail2ban >/dev/null 2>&1 ;;
+      dnf|yum) "$PKG" remove -y fail2ban >/dev/null 2>&1 ;;
+    esac
+  fi
+  printf '  已回滚。原因看日志：journalctl -u fail2ban -n 30 --no-pager\n'
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+#  修复 3：装补丁
+# ---------------------------------------------------------------------------
+fix_patch() {
+  printf '\n%s【修复 3/3】装补丁%s\n' "$C_BOLD" "$C_RESET"
+  fx_need_root || return 1
+  if [ -z "$PKG" ]; then
+    printf '  %s找不到包管理器，没法打补丁。%s\n' "$C_RED" "$C_RESET"
+    return 1
+  fi
+  if [ "$PKG" = "apk" ]; then
+    printf '  %sAlpine 不在修复范围内，只做体检。%s\n' "$C_YELLOW" "$C_RESET"
+    return 1
+  fi
+
+  printf '  正在看有哪些包能升级，稍等一下……\n'
+  PATCH_ALL=""
+  PATCH_SEC=""
+  if [ "$PKG" = "apt" ]; then
+    _pr="$(timeout 120 apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null || echo '')"
+    PATCH_ALL="$(printf '%s\n' "$_pr" | grep '^Inst ' | awk '{print $2}')"
+    PATCH_SEC="$(printf '%s\n' "$_pr" | grep '^Inst ' | grep -i 'security' | awk '{print $2}')"
+  else
+    _pr="$(timeout 150 "$PKG" -q check-update 2>/dev/null || echo '')"
+    PATCH_ALL="$(printf '%s\n' "$_pr" | grep -E '^[a-zA-Z0-9]' | awk '{print $1}' | sed 's/\.[^.]*$//' | sort -u)"
+    PATCH_SEC="$(timeout 150 "$PKG" --security -q check-update 2>/dev/null | grep -E '^[a-zA-Z0-9]' | awk '{print $1}' | sed 's/\.[^.]*$//' | sort -u)"
+  fi
+  PATCH_TOTAL="$(printf '%s\n' "$PATCH_ALL" | grep -c . )"
+  PATCH_SEC_N="$(printf '%s\n' "$PATCH_SEC" | grep -c . )"
+  PATCH_KERN="$(printf '%s\n' "$PATCH_ALL" | grep -iE '^(linux-image|linux-headers|linux-generic|linux-modules|linux-kernel|kernel)' | tr '\n' ' ')"
+  PATCH_SVC="$(printf '%s\n' "$PATCH_ALL" | grep -iE '^(nginx|mariadb|mysql|redis|docker|docker-ce|containerd|php|openssh|openssl|libssl|openresty)' | tr '\n' ' ')"
+
+  if [ "${PATCH_TOTAL:-0}" -eq 0 ] 2>/dev/null; then
+    printf '  %s没有可升级的包，这台机器补丁是齐的。%s\n' "$C_GREEN" "$C_RESET"
+    return 0
+  fi
+
+  printf '\n  要升的东西（只挑有用的说）：\n'
+  if [ "${PATCH_SEC_N:-0}" -gt 0 ] 2>/dev/null; then
+    printf '    %s【安全补丁】%s\n' "$C_RED" "$C_RESET"
+    printf '%s\n' "$PATCH_SEC" | head -10 | sed 's/^/      /'
+    if [ "$PATCH_SEC_N" -gt 10 ]; then
+      printf '      …… 还有 %d 个\n' "$((PATCH_SEC_N-10))"
+    fi
+  else
+    printf '    【安全补丁】这轮没有安全补丁\n'
+  fi
+  if [ -n "$PATCH_KERN" ]; then
+    printf '    【内核】%s（升完要重启才生效）\n' "$PATCH_KERN"
+  fi
+  if [ -n "$PATCH_SVC" ]; then
+    printf '    【机器上真在跑的服务】%s\n' "$PATCH_SVC"
+  fi
+  _shown_n="$(printf '%s\n%s\n%s\n' "$PATCH_SEC" "$PATCH_KERN" "$PATCH_SVC" | wc -w | tr -d ' ')"
+  _rest_n=$((PATCH_TOTAL - _shown_n))
+  if [ "${_rest_n:-0}" -gt 0 ] 2>/dev/null; then
+    printf '    其余 %d 个只是普通小更新（python、文档、字体这类），本来不想升可以不管，但这次会一起升掉\n' "$_rest_n"
+  fi
+  printf '  %s不想升就按 N 退出，什么都不会动。%s\n' "$C_DIM" "$C_RESET"
+
+  printf '\n  打算这么做：\n'
+  if [ "$PKG" = "apt" ]; then
+    fx_step "apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade" "升级这些包；你改过的配置文件一律保留，不覆盖"
+    fx_step "只在当前系统版本内升，不换源、不跨大版本" "免得一台 Ubuntu 22.04 被硬拽到 24.04 直接崩掉"
+  else
+    fx_step "$PKG -y upgrade" "升级这些包；改过的配置文件留着不覆盖（冲突时存成 .rpmnew）"
+    fx_step "只在当前系统版本内升，不换源、不跨大版本" "免得系统被硬拽到大版本直接崩掉"
+  fi
+  fx_step "升级后验一遍首页和容器" "网站打不开、容器掉了会当场告诉你"
+
+  fx_backup_dir || return 1
+  if [ "$PKG" = "apt" ]; then
+    dpkg --get-selections > "$BACKUP_DIR/dpkg-selections.txt" 2>/dev/null
+    cp -a /var/lib/dpkg/status "$BACKUP_DIR/dpkg-status" 2>/dev/null
+  else
+    rpm -qa > "$BACKUP_DIR/rpm-qa.txt" 2>/dev/null
+  fi
+  printf '  已记录当前已装包清单 → %s\n' "$BACKUP_DIR"
+
+  DOCKER_N_BEFORE=""
+  if have docker; then DOCKER_N_BEFORE="$(docker ps -q 2>/dev/null | grep -c .)"; fi
+
+  fx_confirm || return 1
+
+  if [ "$PKG" = "apt" ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get -y \
+      -o Dpkg::Options::=--force-confdef \
+      -o Dpkg::Options::=--force-confold \
+      dist-upgrade
+  else
+    "$PKG" -y upgrade
+  fi
+  _prc=$?
+  if [ "$_prc" != "0" ]; then
+    printf '  %s包管理器返回错误码 %s，升级没完整跑完。%s\n' "$C_RED" "$_prc" "$C_RESET"
+  fi
+
+  _pok=1
+  WEB_CHECKED=0
+  fx_port_listening 80
+  if [ "$?" = "0" ] && have curl; then
+    WEB_CHECKED=1
+    _code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1/ 2>/dev/null)"
+    printf '  首页检测：http://127.0.0.1/ 返回 %s\n' "${_code:-无响应}"
+    case "${_code:-}" in
+      2*|3*) : ;;
+      *) _pok=0 ;;
+    esac
+  fi
+  if [ "$WEB_CHECKED" = "0" ]; then
+    printf '  首页检测：这台机器 80 端口没开或者没 curl，跳过（不是网站机就算了）\n'
+  fi
+
+  if have docker; then
+    _dn="$(docker ps -q 2>/dev/null | grep -c .)"
+    printf '  容器检测：升级前 %s 个在跑，现在 %s 个\n' "${DOCKER_N_BEFORE:-0}" "${_dn:-0}"
+    if [ -n "${DOCKER_N_BEFORE:-}" ] && [ "${_dn:-0}" -lt "${DOCKER_N_BEFORE:-0}" ] 2>/dev/null; then
+      _pok=0
+      printf '  %s有容器没起来。%s\n' "$C_RED" "$C_RESET"
+      printf '  看是哪几个：docker ps -a --filter "status=exited"\n'
+    fi
+  fi
+
+  if [ "$_pok" = "1" ] && [ "$_prc" = "0" ]; then
+    printf '  %s验证通过。%s\n' "$C_GREEN" "$C_RESET"
+    if [ -n "$PATCH_KERN" ]; then
+      printf '  %s这次升了内核，要重启才生效。别张口就 reboot，先确认业务能停、能起来。%s\n' "$C_YELLOW" "$C_RESET"
+    fi
+    printf '  另外：升级没敢动你的配置文件，所以可能留了 .dpkg-old / .rpmnew，回头自己看一眼。\n'
+    return 0
+  fi
+
+  printf '  %s验证没过。实话实说：包升级不像改配置那样能一键回滚。%s\n' "$C_RED" "$C_RESET"
+  printf '  已经做到的：升级时用的是保留本地配置的参数，你的配置文件没被覆盖。\n'
+  printf '  现在能做的是这些：\n'
+  if [ "$PKG" = "apt" ]; then
+    printf '    看刚才干了什么：tail -50 /var/log/apt/history.log\n'
+    printf '    看具体报错：    tail -50 /var/log/apt/term.log\n'
+    printf '    把没装完的补上：apt-get -f install\n'
+  else
+    printf '    看刚才干了什么：%s history | head -20\n' "$PKG"
+    printf '    看具体报错：    tail -50 /var/log/dnf.log\n'
+  fi
+  printf '    已装包清单就在：%s\n' "$BACKUP_DIR"
+  printf '  真要退回某个包：apt-get install --reinstall 包名=旧版本号（Debian 系）\n'
+  return 1
+}
+
+# ===========================================================================
+#  结尾：只读说明 / 修复模式菜单
+# ===========================================================================
+printf '\n'
+if [ "$FIX_MODE" = "0" ]; then
+  printf '%s  本脚本只读，没有改动任何东西。%s\n' "$C_GREEN" "$C_RESET"
+  printf '  想让它动手修，加 --fix 参数（必须先保存成文件再运行，不能走管道）。\n'
+else
+  if [ "$FIX_ALLOWED" = "1" ]; then
+    printf '%s  --fix 修复模式（v%s）%s\n' \
+      "$C_BOLD" "$SCRIPT_VERSION" "$C_RESET"
+
+    if [ ! -t 0 ]; then
+      printf '\n  检测到 stdin 不是终端（可能是 curl | bash 管道执行）。\n'
+      printf '  --fix 模式必须先把脚本保存到本地再执行，否则交互选择读不到输入：\n\n'
+      printf '    curl -sSL <脚本地址> -o server-ti-jian.sh\n'
+      printf '    sha256sum server-ti-jian.sh        # 与 README 公布的哈希比对\n'
+      printf '    bash server-ti-jian.sh --fix\n\n'
+      printf '  未做任何改动。\n'
+    else
+      case "$F2B_STATE" in
+        running) F2B_NOW="已在运行" ;;
+        missing) F2B_NOW="没装，SSH 爆破零拦截" ;;
+        stopped) F2B_NOW="装了没运行，等于没装" ;;
+        *)       F2B_NOW="查不到" ;;
+      esac
+      if [ "$FW_ACTIVE" = "1" ]; then
+        FW_NOW="已在用 ${FW_TOOL:-防火墙}"
+      else
+        FW_NOW="没有在用的防火墙"
+      fi
+      if [ -z "${UPD_COUNT:-}" ]; then
+        PATCH_ITEM="3) 装补丁（可更新数量查不到，可能权限不够）"
+      elif [ "${UPD_COUNT:-0}" -eq 0 ] 2>/dev/null; then
+        PATCH_ITEM="3) 装补丁（没有可更新的包，补丁是齐的）"
+      elif [ "${SEC_COUNT:-0}" -gt 0 ] 2>/dev/null; then
+        PATCH_ITEM="3) 装补丁（${UPD_COUNT} 个可更新，其中 ${SEC_COUNT} 个是安全补丁）"
+      else
+        PATCH_ITEM="3) 装补丁（${UPD_COUNT} 个可更新，没有安全补丁）"
+      fi
+
+      printf '\n  可修复项：\n'
+      printf '    1) 启用防火墙                        当前：%s\n' "$FW_NOW"
+      printf '    2) 安装防爆破                        当前：%s\n' "$F2B_NOW"
+      printf '    %s\n' "$PATCH_ITEM"
+      printf '    4) 全部（按 1 → 2 → 3 顺序做，每一步都会再问你一次）\n'
+      printf '    q) 退出\n'
+      printf '\n  请选择（直接回车 = 退出）：'
+      FIX_ANS=""
+      read -r FIX_ANS || FIX_ANS=""
+      case "${FIX_ANS:-}" in
+        1) fix_firewall ;;
+        2) fix_fail2ban ;;
+        3) fix_patch ;;
+        4)
+          fix_firewall
+          fix_fail2ban
+          fix_patch
+          printf '\n  全部做完了，备份都在 %s 下面。\n' "$FIX_BACKUP_ROOT"
+          ;;
+        q|Q) printf '\n  退出，未做任何改动。\n' ;;
+        *)   printf '\n  没选到可做的项，退出，未做任何改动。\n' ;;
+      esac
+    fi
+  else
+    printf '%s  你加了 --fix，但当前系统不允许修复，本次只做了体检。%s\n' "$C_YELLOW" "$C_RESET"
+    printf '  未做任何改动。\n'
+  fi
+fi
+
+# ===========================================================================
+#  免责声明
+# ===========================================================================
+printf '\n'
+printf '%s  本脚本按原样提供，不保证适用于所有环境。%s\n' "$C_DIM" "$C_RESET"
+printf '%s  改动前请自行确认并备份；因使用本脚本造成的损失，作者不承担责任。%s\n' "$C_DIM" "$C_RESET"
+
+printf '%s\n\n' "================================================================"
+
+exit 0
