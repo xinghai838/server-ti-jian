@@ -25,7 +25,7 @@
 
 1. **`https://xinghai0.top/app/` 这个目录地址在浏览器里打开是 403，不是坏了。** 它是发布目录，故意关掉了目录列表（不让人一眼看全所有历史存档），所以只能按上面带具体文件名的地址下载，光写目录取不到东西。
 2. **给 `curl` / `wget` 用的 GitHub 地址必须是 `raw.githubusercontent.com`**，不能写成 `github.com/xinghai838/server-ti-jian/blob/main/...`。后者是网页，下回来的是 HTML，不是脚本。
-3. **镜像是自动同步的，可能比本站晚。** 仓库的写权限一直没打通（挂的是只读 deploy key），所以镜像不是靠 `git push` 推的：仓库里有一个 GitHub Actions 工作流（`.github/workflows/sync-from-primary.yml`），由 GitHub 自己从本站把 `server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-1.3.9.sh`、`SHA256SUMS`、`LICENSE` 抓回仓库。本站更新之后，往仓库根目录的 `sync.trigger` 里写点新内容提交一次，工作流就会跑，跑完镜像就跟本站对齐。镜像的价值是多一个独立来源用来交叉核对，**不是替代本站**；两边不一致就以本站为准，并照样核对第五节哈希。
+3. **镜像是自动同步的，可能比本站晚。** 仓库的写权限一直没打通（挂的是只读 deploy key），所以镜像不是靠 `git push` 推的：仓库里有一个 GitHub Actions 工作流（`.github/workflows/sync-from-primary.yml`），由 GitHub 自己从本站把 `server-ti-jian.sh`、`server-ti-jian.md`、`server-ti-jian-版本号.sh`、`SHA256SUMS`、`LICENSE` 抓回仓库。本站更新之后，往仓库根目录的 `sync.trigger` 里写点新内容提交一次，工作流就会跑，跑完镜像就跟本站对齐。镜像的价值是多一个独立来源用来交叉核对，**不是替代本站**；两边不一致就以本站为准，并照样核对第五节哈希。
 
 安全底线没变：每一条命令都会**先打印出来并说明干什么**，必须输入 `y` 才执行；输入别的就退出，什么都不做。执行前备份配置、执行后验证，**验证不过自动回滚**。
 
@@ -861,3 +861,7 @@ sha256sum -c SHA256SUMS
 用 MIT 而不是 GPL 的理由很简单：这脚本是给人拿去修自己机器的，不是要绑住谁。谁想改进后放进自己的运维工具链、甚至卖服务，都可以，只要别声称是自己原创、别删掉版权行。
 
 最后一句实在话：这是个学生写的、AI 帮着写的个人工具。它的价值在于「能跑、逻辑在写清楚为什么这么做」，不在于「经过专业测试」。真要在关键机器上动防火墙和补丁，先自己做一遍快照和演练，这规矩跟谁写的脚本都没关系。
+
+---
+
+本站打不开时，镜像：https://raw.githubusercontent.com/xinghai838/server-ti-jian/main/server-ti-jian.md
